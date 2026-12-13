@@ -53,8 +53,13 @@ export function useOwnGames(league: LeagueRepository) {
 export type Live = Extract<LiveGame, { inGame: true }> & { profileId: string }
 
 // Checks every saved account for a game in progress: on opening the page, every
-// minute while it's visible, and when you come back to the tab.
-export function useLiveGame(league: LeagueRepository, profiles: LeagueProfile[]) {
+// minute while it's visible (or always, with `background`, for a page left open
+// behind the game), and when you come back to the tab.
+export function useLiveGame(
+  league: LeagueRepository,
+  profiles: LeagueProfile[],
+  { background = false }: { background?: boolean } = {},
+) {
   const [game, setGame] = useState<Live | null>(null)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
@@ -88,7 +93,7 @@ export function useLiveGame(league: LeagueRepository, profiles: LeagueProfile[])
     alive.current = true
     void check()
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void check()
+      if (background || document.visibilityState === 'visible') void check()
     }, 60000)
     const onVisible = () => {
       if (document.visibilityState === 'visible') void check()
@@ -99,6 +104,6 @@ export function useLiveGame(league: LeagueRepository, profiles: LeagueProfile[])
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [check])
+  }, [check, background])
   return { game, checking, error, check, checks }
 }

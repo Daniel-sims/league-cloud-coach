@@ -30,19 +30,24 @@ import { championLabel } from '../lib/champions'
 import {
   averageFocus,
   corePrompts,
+  countedGames,
   deeperPrompt,
   findPlayedGame,
   focusScale,
+  liveGameOver,
   matchSnapshot,
   maxGames,
   mentalStates,
   phaseOf,
   playRepository,
+  sameLiveGame,
   stopReason,
   textMax,
   verdicts,
   type Answer,
   type Focus,
+  type Phase,
+  type GameSnapshot,
   type PlayGame,
   type PlayRepository,
   type PlaySession,
@@ -164,6 +169,8 @@ function SessionBrief({
       await repository.start({ focus, postGame: postGame.map((o) => o.title) }, planned)
       onStarted()
     } catch (e) {
+      // Started in another tab: open that one.
+      if (/already in progress/.test((e as Error).message)) return onStarted()
       setError((e as Error).message)
       setStarting(false)
     }
@@ -316,7 +323,7 @@ function PastSessions({ sessions }: { sessions: PlaySession[] }) {
       <h2>Past sessions</h2>
       <ul>
         {ended.map((s) => {
-          const played = s.games.filter((g) => g.reflectedAt || g.match)
+          const played = countedGames(s.games).filter((g) => g.reflectedAt || g.match)
           const wins = played.filter((g) => g.match?.win && !g.match.remake).length
           const losses = played.filter((g) => g.match && !g.match.win && !g.match.remake).length
           const avg = averageFocus(s.games)
@@ -377,10 +384,12 @@ function useSessionDraft(session: PlaySession, repository: PlayRepository) {
   const stopped = useRef(false)
   const alive = useRef(true)
 
+  /** Saves now; resolves true once everything on screen is saved. */
   const flush = useCallback(() => {
     window.clearTimeout(timer.current)
-    saving.current = saving.current.then(async () => {
-      if (!dirty.current || stopped.current) return
+    const run = saving.current.then(async (): Promise<boolean> => {
+      if (stopped.current) return false
+      if (!dirty.current) return true
       const sent = latest.current
       dirty.current = false
       if (alive.current) setState('saving')
@@ -391,6 +400,7 @@ function useSessionDraft(session: PlaySession, repository: PlayRepository) {
           setState(dirty.current ? 'unsaved' : 'saved')
           setMessage('')
         }
+        return true
       } catch (e) {
         // Keep everything on screen; stop saving so a stale tab can't overwrite newer answers.
         dirty.current = true
@@ -404,9 +414,11 @@ function useSessionDraft(session: PlaySession, repository: PlayRepository) {
               : `Couldn’t save: ${(e as Error).message}. Your answers are still here; keep going to retry.`,
           )
         }
+        return false
       }
     })
-    return saving.current
+    saving.current = run.then(() => {})
+    return run
   }, [repository, session.id])
 
   const update = useCallback(
@@ -419,7 +431,7 @@ function useSessionDraft(session: PlaySession, repository: PlayRepository) {
       window.clearTimeout(timer.current)
       if (now) return flush()
       timer.current = window.setTimeout(() => void flush(), saveDelayMs)
-      return Promise.resolve()
+      return Promise.resolve(true)
     },
     [flush],
   )
@@ -463,6 +475,7 @@ function ActiveSession({
   const [profiles, setProfiles] = useState<LeagueProfile[] | null>(null)
   const [recordings, setRecordings] = useState<Record<string, string>>({})
   const [ending, setEnding] = useState(false)
+  const [actionError, setActionError] = useState('')
   useEffect(() => {
     let active = true
     league
@@ -478,38 +491,47 @@ function ActiveSession({
     }
   }, [league])
 
-  const phase = phaseOf(draft)
+  // Ending is saved before leaving this page, so until then it's still the review.
+  const phase: Phase = draft.status === 'ended' ? { kind: 'closing' } : phaseOf(draft)
   const setGame = (index: number, patch: Partial<PlayGame>, now = false) =>
     update(
       (d) => ({ ...d, games: d.games.map((g, i) => (i === index ? { ...g, ...patch } : g)) }),
       now,
     )
   const focus = session.brief.focus
+  const counted = countedGames(draft.games)
   // Once you've decided to stop, the unplayed games drop off the track.
-  const total = draft.closing.wrapUp
-    ? draft.games.length
-    : Math.max(draft.plannedGames, draft.games.length)
+  const total = draft.closing.wrapUp ? counted.length : Math.max(draft.plannedGames, counted.length)
   const current =
     phase.kind === 'playing' || phase.kind === 'reflecting' || phase.kind === 'between'
-      ? phase.index
+      ? phase.number - 1
       : -1
+  const claimedExcept = (index: number) =>
+    new Set(draft.games.flatMap((g, i) => (i !== index && g.match ? [g.match.matchId] : [])))
+  // Ending now drops a game that never started; with nothing else played, nothing is left.
+  const unstarted = phase.kind === 'playing' && !draft.games.at(-1)?.live
+  const nothingPlayed =
+    (unstarted && counted.length === 1) || (phase.kind === 'between' && counted.length === 0)
 
   const cancel = async () => {
-    await stop()
-    await repository.remove(session.id)
-    onGone()
+    setActionError('')
+    try {
+      await stop()
+      await repository.remove(session.id)
+      onGone()
+    } catch (e) {
+      setActionError(`Couldn’t discard the session: ${(e as Error).message}`)
+    }
   }
   // Ending early: an unstarted game is dropped; one you're in still gets its reflection.
   const endEarly = async () => {
     setEnding(false)
-    const last = draft.games.at(-1)
-    if (phase.kind === 'playing' && last && !last.live) {
-      if (draft.games.length === 1) return cancel()
+    if (nothingPlayed) return cancel()
+    if (unstarted)
       return update(
         (d) => ({ ...d, games: d.games.slice(0, -1), closing: { ...d.closing, wrapUp: true } }),
         true,
       )
-    }
     return update(
       (d) => ({
         ...d,
@@ -529,7 +551,7 @@ function ActiveSession({
       <div className="play-bar">
         <ol className="play-track" aria-label="Games this session">
           {Array.from({ length: total }, (_, i) => {
-            const game = draft.games[i]
+            const game = counted[i]
             const status = game?.reflectedAt ? 'done' : i === current ? 'now' : ''
             return (
               <li key={i} className={status} aria-current={status === 'now' ? 'step' : undefined}>
@@ -560,53 +582,53 @@ function ActiveSession({
         </span>
         {phase.kind !== 'closing' && !draft.closing.wrapUp && (
           <button className="text-link" onClick={() => setEnding(true)}>
-            {draft.games.length === 1 && phase.kind === 'playing' && !draft.games[0].live
-              ? 'Cancel session'
-              : 'End session'}
+            {nothingPlayed ? 'Cancel session' : 'End session'}
           </button>
         )}
       </div>
-      {message && <div className="notice error">{message}</div>}
+      {(message || actionError) && <div className="notice error">{message || actionError}</div>}
 
       {phase.kind === 'playing' && (
         <PlayingStage
           key={draft.games[phase.index].id}
-          number={phase.index + 1}
+          number={phase.number}
           total={draft.plannedGames}
           focus={focus}
-          previous={draft.games[phase.index - 1]?.reflection?.next}
-          carryIn={phase.index === 0 ? session.brief.carryIn : ''}
+          previous={countedGames(draft.games.slice(0, phase.index)).at(-1)?.reflection?.next}
+          previousLive={draft.games[phase.index - 1]?.live}
+          carryIn={phase.number === 1 ? session.brief.carryIn : ''}
           game={draft.games[phase.index]}
+          claimed={claimedExcept(phase.index)}
           league={league}
           profiles={profiles}
           onLive={(live) => setGame(phase.index, { live }, true)}
-          onFinished={() => setGame(phase.index, { finishedAt: new Date().toISOString() }, true)}
+          onFinished={(match) =>
+            setGame(
+              phase.index,
+              { finishedAt: new Date().toISOString(), ...(match ? { match } : {}) },
+              true,
+            )
+          }
         />
       )}
       {phase.kind === 'reflecting' && (
         <ReflectStage
           key={draft.games[phase.index].id}
-          number={phase.index + 1}
+          number={phase.number}
           focus={focus}
           postGame={session.brief.postGame}
           game={draft.games[phase.index]}
-          claimed={
-            new Set(
-              draft.games.flatMap((g, i) =>
-                i !== phase.index && g.match ? [g.match.matchId] : [],
-              ),
-            )
-          }
+          claimed={claimedExcept(phase.index)}
           league={league}
           profiles={profiles}
           recordings={recordings}
-          lastOfSession={draft.closing.wrapUp || phase.index + 1 >= draft.plannedGames}
+          lastOfSession={draft.closing.wrapUp || phase.number >= draft.plannedGames}
           onChange={(patch, now) => setGame(phase.index, patch, now)}
         />
       )}
       {phase.kind === 'between' && (
         <BetweenStage
-          number={phase.index + 1}
+          number={phase.number}
           total={draft.plannedGames}
           focus={focus}
           games={draft.games}
@@ -637,7 +659,7 @@ function ActiveSession({
                   update(
                     (d) => ({
                       ...d,
-                      plannedGames: Math.max(d.plannedGames, d.games.length + 1),
+                      plannedGames: Math.max(d.plannedGames, countedGames(d.games).length + 1),
                       closing: { ...d.closing, wrapUp: false },
                       games: [
                         ...d.games,
@@ -649,7 +671,12 @@ function ActiveSession({
               : undefined
           }
           onFinish={async () => {
-            await update((d) => ({ ...d, status: 'ended' }), true)
+            if (await update((d) => ({ ...d, status: 'ended' }), true)) return true
+            // Not saved: stay in the review with everything still on screen.
+            void update((d) => ({ ...d, status: 'active' }))
+            return false
+          }}
+          onDone={() => {
             window.location.hash = `/play/${session.id}`
           }}
         />
@@ -658,13 +685,13 @@ function ActiveSession({
       {ending && (
         <Dialog title="End this session?" onClose={() => setEnding(false)}>
           <p className="dialog-intro">
-            {phase.kind === 'playing' && !draft.games.at(-1)?.live
-              ? draft.games.length === 1
-                ? 'You haven’t played a game yet, so the session will be discarded.'
-                : `Game ${draft.games.length} hasn’t started, so it won’t be counted. You’ll go straight to the session review.`
-              : phase.kind === 'between'
-                ? 'You’ll go straight to the session review.'
-                : 'You’ll finish reflecting on this game, then review the session.'}
+            {nothingPlayed
+              ? 'You haven’t played a game yet, so the session will be discarded.'
+              : unstarted && phase.kind === 'playing'
+                ? `Game ${phase.number} hasn’t started, so it won’t be counted. You’ll go straight to the session review.`
+                : phase.kind === 'between'
+                  ? 'You’ll go straight to the session review.'
+                  : 'You’ll finish reflecting on this game, then review the session.'}
           </p>
           <div className="dialog-actions">
             <button className="button secondary" onClick={() => setEnding(false)}>
@@ -690,13 +717,27 @@ function minutesSince(epoch: number, now: number) {
   return Math.max(0, Math.floor((now - epoch) / 60000))
 }
 
+/** Every saved account's games, freshly synced, newest first. */
+async function syncedGames(league: LeagueRepository, profiles: LeagueProfile[]) {
+  // Riot usually lists a game a minute or two after it ends.
+  await Promise.allSettled(profiles.map((p) => league.sync(p.id, 0)))
+  const rows = await Promise.all(
+    profiles.map(async (p) =>
+      gamesFor(await league.matches(p.id), p.puuid).map((g) => ({ ...g, profileId: p.id })),
+    ),
+  )
+  return rows.flat()
+}
+
 function PlayingStage({
   number,
   total,
   focus,
   previous,
+  previousLive,
   carryIn,
   game,
+  claimed,
   league,
   profiles,
   onLive,
@@ -706,21 +747,32 @@ function PlayingStage({
   total: number
   focus: Focus
   previous?: string
+  previousLive?: PlayGame['live']
   carryIn: string
   game: PlayGame
+  claimed: Set<string>
   league: LeagueRepository
   profiles: LeagueProfile[] | null
   onLive(live: NonNullable<PlayGame['live']>): void
-  onFinished(): void
+  onFinished(match?: GameSnapshot): void
 }) {
-  const live = useLiveGame(league, profiles ?? empty)
+  // The page usually sits behind the game, so keep checking while hidden.
+  const live = useLiveGame(league, profiles ?? empty, { background: true })
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000)
     return () => window.clearInterval(timer)
   }, [])
   // Seen in game: remember which game it was, so the right match is picked afterwards.
-  const seen = live.game
+  // The last game can linger in Riot's answer for a moment; that one isn't this game.
+  const seen =
+    live.game &&
+    !sameLiveGame(previousLive, {
+      championId: live.game.championId,
+      gameStartTime: live.game.gameStartTime,
+    })
+      ? live.game
+      : null
   useEffect(() => {
     if (
       seen &&
@@ -731,10 +783,46 @@ function PlayingStage({
       onLive({ championId: seen.championId, gameStartTime: seen.gameStartTime })
   }, [seen?.championId, seen?.gameStartTime])
   // Seen before and gone now: the game is over, straight to the reflection.
-  const over = Boolean(game.live) && live.checks > 0 && !live.checking && !live.game && !live.error
+  const misses = useRef(0)
   useEffect(() => {
-    if (over) onFinished()
-  }, [over])
+    if (!live.checks) return
+    if (seen) misses.current = 0
+    else if (game.live && !live.error) {
+      misses.current += 1
+      if (liveGameOver(game.live, misses.current)) onFinished()
+    }
+  }, [live.checks])
+  // Without a live game to watch (no spectator access, or the tab was asleep),
+  // the match turning up in your history after you come back says it's over.
+  const latest = useRef(game)
+  latest.current = game
+  const claimedKey = [...claimed].join(',')
+  useEffect(() => {
+    if (!profiles?.length) return
+    let active = true
+    let lastLook = 0
+    const look = async () => {
+      const at = Date.now()
+      if (document.visibilityState !== 'visible' || at - lastLook < 2 * 60000) return
+      if (at - Date.parse(latest.current.startedAt) < 12 * 60000) return
+      lastLook = at
+      const entry = latest.current
+      const found = findPlayedGame(await syncedGames(league, profiles), entry, claimed)
+      // With the live game seen, only that game ending counts.
+      if (!active || !found || (entry.live && found.player.championId !== entry.live.championId))
+        return
+      onFinished(matchSnapshot(found, found.profileId))
+    }
+    const onVisible = () => void look().catch(() => {})
+    onVisible()
+    document.addEventListener('visibilitychange', onVisible)
+    const timer = window.setInterval(onVisible, 3 * 60000)
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', onVisible)
+      window.clearInterval(timer)
+    }
+  }, [league, profiles, claimedKey])
 
   const notes = [
     ...(carryIn ? [{ label: 'From your last session', text: carryIn }] : []),
@@ -775,7 +863,7 @@ function PlayingStage({
         )}
       </div>
       <div className="play-actions">
-        <button className="button play-go" onClick={onFinished}>
+        <button className="button play-go" onClick={() => onFinished()}>
           Game over, reflect now
           <ArrowRight size={16} />
         </button>
@@ -813,15 +901,9 @@ function useFoundMatch(
     let timer: number | undefined
     ;(async () => {
       setStatus('looking')
-      // Riot usually lists a game a minute or two after it ends.
-      await Promise.allSettled(profiles.map((p) => league.sync(p.id, 0)))
-      const rows = await Promise.all(
-        profiles.map(async (p) =>
-          gamesFor(await league.matches(p.id), p.puuid).map((g) => ({ ...g, profileId: p.id })),
-        ),
-      )
+      const games = await syncedGames(league, profiles)
       if (!active) return
-      const found = findPlayedGame(rows.flat(), game, claimed)
+      const found = findPlayedGame(games, game, claimed)
       if (found) return onFound(matchSnapshot(found, found.profileId))
       if (attempt < 6) {
         setStatus('waiting')
@@ -973,6 +1055,20 @@ function ReflectStage({
               Pick it
             </button>
           )}
+        </div>
+      )}
+
+      {game.match?.remake && (
+        <div className="play-stop reflect-remake">
+          <span>This game was remade, so it doesn’t count towards the session.</span>
+          <button
+            className="button button-small"
+            onClick={() =>
+              onChange({ skipped: 'remake', reflectedAt: new Date().toISOString() }, true)
+            }
+          >
+            Skip it
+          </button>
         </div>
       )}
 
@@ -1136,7 +1232,7 @@ function BetweenStage({
   onStart(): void
   onEnd(): void
 }) {
-  const previous = games.at(-1)
+  const previous = countedGames(games).at(-1)
   const stop = stopReason(games)
   return (
     <div className="play-stage">
@@ -1178,13 +1274,15 @@ function ClosingStage({
   onChange,
   onAnotherGame,
   onFinish,
+  onDone,
 }: {
   focus: Focus
   draft: SessionDraft
   objectives: ObjectivesRepository
   onChange(closing: SessionDraft['closing']): void
   onAnotherGame?: () => void
-  onFinish(): Promise<void>
+  onFinish(): Promise<boolean>
+  onDone(): void
 }) {
   const [finishing, setFinishing] = useState(false)
   const [error, setError] = useState('')
@@ -1193,21 +1291,22 @@ function ClosingStage({
   const finish = async () => {
     setFinishing(true)
     setError('')
-    try {
-      // Already archived or removed elsewhere is fine: the session still ends.
-      if (closing.verdict === 'habit' && focus.objectiveId)
-        await objectives.change({ action: 'archive', id: focus.objectiveId }).catch(() => {})
-      await onFinish()
-    } catch (e) {
-      setError((e as Error).message)
+    // The session is saved as ended first, so a failed save changes nothing else.
+    if (!(await onFinish())) {
+      setError('Couldn’t finish the session. Your answers are still here; try again.')
       setFinishing(false)
+      return
     }
+    // Already archived or removed elsewhere is fine: the session has ended.
+    if (closing.verdict === 'habit' && focus.objectiveId)
+      await objectives.change({ action: 'archive', id: focus.objectiveId }).catch(() => {})
+    onDone()
   }
   return (
     <div className="play-stage closing">
       <span className="eyebrow">SESSION REVIEW</span>
       <h1 className="play-title">How did the session go?</h1>
-      <SessionGames games={draft.games} />
+      <SessionGames games={countedGames(draft.games)} />
       {avg !== null && (
         <p className="closing-average">
           <FocusDots value={avg} /> Average focus {avg.toFixed(1)} of 5 on “{focus.title}”
@@ -1334,8 +1433,8 @@ export function PlaySessionView({
     if (session?.status === 'active') window.location.replace('#/play')
   }, [session?.status])
   if (error) return <div className="notice error">{error}</div>
-  if (!sessions) return <Loading>Loading session…</Loading>
-  if (!session || session.status === 'active')
+  if (!sessions || session?.status === 'active') return <Loading>Loading session…</Loading>
+  if (!session)
     return (
       <section className="play-page">
         <a className="text-link" href="#/play">
@@ -1357,6 +1456,7 @@ export function PlaySessionView({
   }
   const avg = averageFocus(session.games)
   const verdict = verdicts.find((v) => v.value === session.closing.verdict)
+  const games = countedGames(session.games)
   return (
     <section className="play-page summary">
       <a className="text-link" href="#/play">
@@ -1366,7 +1466,7 @@ export function PlaySessionView({
         <span className="eyebrow">SESSION · {dateLabel(session.createdAt).toUpperCase()}</span>
         <h1>{session.brief.focus.title}</h1>
         <p className="play-lede">
-          {plural(session.games.length, 'game')}
+          {plural(games.length, 'game')}
           {avg !== null && ` · average focus ${avg.toFixed(1)} of 5`}
           {verdict && ` · ${verdict.label.toLowerCase()}`}
         </p>
@@ -1390,7 +1490,7 @@ export function PlaySessionView({
         </div>
       )}
 
-      {session.games.map((g, i) => (
+      {games.map((g, i) => (
         <article className="summary-game" key={g.id}>
           {g.match ? (
             <GameCard match={g.match} recordingId={recordings[g.match.matchId]} />
@@ -1420,7 +1520,9 @@ export function PlaySessionView({
               ))}
             {g.reflection?.next?.trim() && (
               <div className="summary-answer">
-                <span className="play-label">Next game, I will</span>
+                <span className="play-label">
+                  {i === games.length - 1 ? 'Next time, I will' : 'Next game, I will'}
+                </span>
                 <p>{g.reflection.next}</p>
               </div>
             )}

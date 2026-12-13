@@ -260,6 +260,7 @@
 /* The session bar: games as steps, then the session review */
 .play-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding-bottom: 14px;
@@ -273,6 +274,7 @@
   margin: 0;
   padding: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -887,4 +889,16 @@
 }
 .play-stage.reflect:focus {
   outline: none;
+}
+.reflect-remake {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.game-card-top {
+  flex-wrap: wrap;
+}
+.game-card-actions {
+  white-space: nowrap;
 }

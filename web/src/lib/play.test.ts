@@ -4,8 +4,10 @@ import {
   averageFocus,
   deeperPrompt,
   findPlayedGame,
+  liveGameOver,
   matchSnapshot,
   phaseOf,
+  sameLiveGame,
   stopReason,
   type GameSnapshot,
   type PlayGame,
@@ -31,13 +33,14 @@ const snap = (patch: Partial<GameSnapshot> = {}): GameSnapshot => ({
 })
 
 it('moves plan → play → reflect → next game → session review', () => {
-  expect(phaseOf(draft({ games: [game()] }))).toEqual({ kind: 'playing', index: 0 })
+  expect(phaseOf(draft({ games: [game()] }))).toEqual({ kind: 'playing', index: 0, number: 1 })
   expect(phaseOf(draft({ games: [game({ finishedAt: 'x' })] }))).toEqual({
     kind: 'reflecting',
     index: 0,
+    number: 1,
   })
   const one = game({ finishedAt: 'x', reflectedAt: 'y' })
-  expect(phaseOf(draft({ games: [one] }))).toEqual({ kind: 'between', index: 1 })
+  expect(phaseOf(draft({ games: [one] }))).toEqual({ kind: 'between', index: 1, number: 2 })
   expect(phaseOf(draft({ games: [one], closing: { wrapUp: true } }))).toEqual({ kind: 'closing' })
   expect(phaseOf(draft({ games: [one, one] }))).toEqual({ kind: 'closing' })
   expect(phaseOf(draft({ status: 'ended', games: [one] }))).toEqual({ kind: 'ended' })
@@ -116,4 +119,39 @@ it('averages only rated games', () => {
       game(),
     ]),
   ).toBe(3.5)
+})
+
+it('doesn’t count a remake as one of the planned games', () => {
+  const one = game({ finishedAt: 'x', reflectedAt: 'y' })
+  const remade = game({ finishedAt: 'x', reflectedAt: 'y', skipped: 'remake' })
+  expect(phaseOf(draft({ games: [one, remade] }))).toEqual({
+    kind: 'between',
+    index: 2,
+    number: 2,
+  })
+  expect(phaseOf(draft({ games: [one, remade, game()] }))).toEqual({
+    kind: 'playing',
+    index: 2,
+    number: 2,
+  })
+  // Two losses either side of a remake are still two in a row.
+  const loss = game({ match: snap({ win: false }) })
+  expect(stopReason([loss, { ...remade, match: snap({ remake: true }) }, loss])).toMatch(
+    /Two losses/,
+  )
+})
+
+it('ends a live game on one miss once it’s long enough, else on two', () => {
+  const now = Date.UTC(2026, 11, 13, 20)
+  const short = { championId: 103, gameStartTime: now - 5 * 60000 }
+  const long = { championId: 103, gameStartTime: now - 20 * 60000 }
+  const loading = { championId: 103, gameStartTime: 0 }
+  expect(liveGameOver(short, 1, now)).toBe(false)
+  expect(liveGameOver(short, 2, now)).toBe(true)
+  expect(liveGameOver(long, 1, now)).toBe(true)
+  expect(liveGameOver(loading, 1, now)).toBe(false)
+  expect(sameLiveGame(long, { ...long })).toBe(true)
+  expect(sameLiveGame(long, { ...long, championId: 238 })).toBe(false)
+  expect(sameLiveGame(loading, { ...loading })).toBe(false)
+  expect(sameLiveGame(undefined, long)).toBe(false)
 })

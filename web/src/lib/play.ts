@@ -117,6 +117,8 @@ export interface PlayGame {
   reflectedAt?: string
   match?: GameSnapshot
   reflection?: Reflection
+  /** A remake: kept so its match isn't picked again, but it doesn't count as a game. */
+  skipped?: 'remake'
 }
 export type Verdict = 'keep' | 'close' | 'habit'
 export interface Closing {
@@ -166,24 +168,52 @@ export const playRepository: PlayRepository = {
 export const maxGames = 10
 export const textMax = 2000
 
+/** `index` is the game's place in `games`; `number` is the one you see, remakes left out. */
 export type Phase =
-  | { kind: 'playing'; index: number }
-  | { kind: 'reflecting'; index: number }
-  | { kind: 'between'; index: number }
+  | { kind: 'playing'; index: number; number: number }
+  | { kind: 'reflecting'; index: number; number: number }
+  | { kind: 'between'; index: number; number: number }
   | { kind: 'closing' }
   | { kind: 'ended' }
+
+/** The games that count: everything but remakes. */
+export const countedGames = (games: PlayGame[]) => games.filter((g) => !g.skipped)
 
 /** Where the session is, from what's been saved: plan → play → reflect → … → close. */
 export function phaseOf(session: SessionDraft): Phase {
   if (session.status === 'ended') return { kind: 'ended' }
   const index = session.games.length - 1
   const last = session.games[index]
-  if (last && !last.finishedAt) return { kind: 'playing', index }
-  if (last && !last.reflectedAt) return { kind: 'reflecting', index }
-  if (session.closing.wrapUp || session.games.length >= session.plannedGames)
-    return { kind: 'closing' }
-  return { kind: 'between', index: session.games.length }
+  const counted = countedGames(session.games).length
+  if (last && !last.finishedAt) return { kind: 'playing', index, number: counted }
+  if (last && !last.reflectedAt) return { kind: 'reflecting', index, number: counted }
+  if (session.closing.wrapUp || counted >= session.plannedGames) return { kind: 'closing' }
+  return { kind: 'between', index: session.games.length, number: counted + 1 }
 }
+
+/**
+ * Whether a check that found no live game means this one is over. One miss is
+ * enough once the game is old enough to have ended (surrender opens at 15
+ * minutes); before that, wait for a second miss so a hiccup doesn't end it.
+ */
+export function liveGameOver(
+  live: NonNullable<PlayGame['live']>,
+  misses: number,
+  now = Date.now(),
+): boolean {
+  if (misses >= 2) return true
+  return misses === 1 && live.gameStartTime > 0 && now - live.gameStartTime > 15 * 60000
+}
+
+/** Riot can still list the last game as live for a moment after it ends. */
+export const sameLiveGame = (a: PlayGame['live'], b: PlayGame['live']) =>
+  Boolean(
+    a &&
+    b &&
+    a.championId === b.championId &&
+    a.gameStartTime === b.gameStartTime &&
+    a.gameStartTime > 0,
+  )
 
 export const focusScale: { value: number; label: string }[] = [
   { value: 1, label: 'Forgot about it' },
@@ -292,7 +322,8 @@ export function deeperPrompt(match: GameSnapshot | undefined, rating?: number): 
 }
 
 /** A gentle reason to stop, from what you said and how the last games went. */
-export function stopReason(games: PlayGame[]): string | null {
+export function stopReason(all: PlayGame[]): string | null {
+  const games = countedGames(all)
   const last = games.at(-1)
   if (last?.reflection?.mental === 'tilted')
     return 'You said you were tilted last game. Ending here keeps the next session clean.'

@@ -196,31 +196,122 @@ it('briefs you, then plays, reflects and reviews the session', async () => {
   })
 })
 
-it('moves to the reflection by itself when the live game ends', async () => {
-  const server = sessions()
-  await server.repository.start(
-    { focus: { objectiveId: null, title: 'Stay calm', details: '' }, postGame: [] },
-    1,
-  )
-  const lol = league([
-    {
-      inGame: true,
-      queueId: 420,
-      gameStartTime: Date.now() - 5 * 60000,
-      championId: 103,
-      allies: [],
-      enemies: [],
-    },
-    { inGame: false },
-  ])
-  render(<PlayHome repository={server.repository} objectives={objectives()} league={lol} />)
-  expect(await screen.findByText(/5 min/)).toBeInTheDocument()
-  await waitFor(() => expect(server.rows[0].games[0].live?.championId).toBe(103))
-  await act(async () => {
+const inGame = (minutes: number, championId = 103): LiveGame => ({
+  inGame: true,
+  queueId: 420,
+  gameStartTime: Date.now() - minutes * 60000,
+  championId,
+  allies: [],
+  enemies: [],
+})
+const recheck = () =>
+  act(async () => {
     document.dispatchEvent(new Event('visibilitychange'))
   })
+const started = async (server: ReturnType<typeof sessions>, planned = 1) => {
+  await server.repository.start(
+    { focus: { objectiveId: null, title: 'Stay calm', details: '' }, postGame: [] },
+    planned,
+  )
+}
+
+it('moves to the reflection by itself when the live game ends', async () => {
+  const server = sessions()
+  await started(server)
+  render(
+    <PlayHome
+      repository={server.repository}
+      objectives={objectives()}
+      league={league([inGame(20), { inGame: false }])}
+    />,
+  )
+  expect(await screen.findByText(/20 min/)).toBeInTheDocument()
+  await waitFor(() => expect(server.rows[0].games[0].live?.championId).toBe(103))
+  await recheck()
   expect(await screen.findByText(/How well did you stick to your focus/)).toBeInTheDocument()
   expect(server.rows[0].games[0].finishedAt).toBeTruthy()
+})
+
+it('waits for a second miss before ending a game that just started', async () => {
+  const server = sessions()
+  await started(server)
+  render(
+    <PlayHome
+      repository={server.repository}
+      objectives={objectives()}
+      league={league([inGame(5), { inGame: false }, { inGame: false }])}
+    />,
+  )
+  await waitFor(() => expect(server.rows[0].games[0].live?.championId).toBe(103))
+  await recheck()
+  await waitFor(() =>
+    expect(screen.getByText(/Checking whether your game has finished/)).toBeVisible(),
+  )
+  expect(server.rows[0].games[0].finishedAt).toBeUndefined()
+  await recheck()
+  expect(await screen.findByText(/How well did you stick to your focus/)).toBeInTheDocument()
+})
+
+it('notices a finished game in your history when there’s no live game to watch', async () => {
+  const server = sessions()
+  await started(server)
+  server.rows[0].games[0].startedAt = new Date(Date.now() - 30 * 60000).toISOString()
+  const lol = league()
+  delete (lol as Partial<LeagueRepository>).liveGame
+  render(<PlayHome repository={server.repository} objectives={objectives()} league={lol} />)
+  expect(await screen.findByText(/How well did you stick to your focus/)).toBeInTheDocument()
+  expect(server.rows[0].games[0].match?.matchId).toBe('EUW1_9')
+})
+
+it('skips a remake without counting it', async () => {
+  const user = userEvent.setup()
+  const server = sessions()
+  await started(server, 2)
+  server.rows[0].games[0].finishedAt = new Date().toISOString()
+  const lol = league()
+  vi.mocked(lol.matches).mockResolvedValue([
+    match('EUW1_9', { gameEndedInEarlySurrender: true }, { gameCreation: Date.now() }),
+  ])
+  render(<PlayHome repository={server.repository} objectives={objectives()} league={lol} />)
+  await user.click(await screen.findByRole('button', { name: 'Skip it' }))
+  // Still game 1: the remake didn't use up a game.
+  expect(await screen.findByRole('heading', { name: 'Before game 1' })).toBeVisible()
+  expect(server.rows[0].games[0]).toMatchObject({ skipped: 'remake' })
+})
+
+it('opens the session already started in another tab', async () => {
+  const user = userEvent.setup()
+  const server = sessions()
+  render(<PlayHome repository={server.repository} objectives={objectives()} league={league()} />)
+  await screen.findByRole('heading', { name: 'Before you queue' })
+  await started(server) // the other tab
+  vi.mocked(server.repository.start).mockRejectedValueOnce(
+    new Error('A session is already in progress'),
+  )
+  await user.click(screen.getByRole('button', { name: /I’m ready, start playing/ }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Stay calm' })).toBeVisible()
+})
+
+it('keeps the review open and the objective current when finishing fails', async () => {
+  const user = userEvent.setup()
+  const server = sessions()
+  await server.repository.start(
+    {
+      focus: { objectiveId: 'o1', title: 'Track the enemy jungler', details: '' },
+      postGame: [],
+    },
+    1,
+  )
+  Object.assign(server.rows[0], { closing: { wrapUp: true }, games: [] })
+  const goals = objectives()
+  render(<PlayHome repository={server.repository} objectives={goals} league={league()} />)
+  await user.click(await screen.findByRole('radio', { name: /habit now/ }))
+  vi.mocked(server.repository.save).mockRejectedValueOnce(new Error('Network down'))
+  await user.click(screen.getByRole('button', { name: /Finish session/ }))
+  expect(await screen.findByText(/Couldn’t finish the session/)).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'How did the session go?' })).toBeVisible()
+  expect(goals.change).not.toHaveBeenCalled()
+  expect(window.location.hash).toBe('')
 })
 
 it('carries the last session’s note into the brief and lists past sessions', async () => {

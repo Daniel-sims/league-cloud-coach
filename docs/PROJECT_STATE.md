@@ -13,9 +13,17 @@ unused, so earlier notes are not lost; drop them deliberately if wanted.
   the brief lists current objectives; you choose one in-game objective (or a one-off
   focus), see the previous session's "next session" note and pick 1–5 games.
   Playing shows only the focus. It polls the `riot` function's `live-game`
-  action every minute while visible; once the game has been seen and a later
-  check finds none, the page moves to the reflection by itself. A manual "Game over"
-  button is always there (needed when the token lacks spectator access).
+  action every minute **even while the tab is hidden** (the game is usually
+  full-screen). Once the game has been seen, one empty check ends it if it's over 15
+  minutes old, else two in a row (`liveGameOver`), so a Riot hiccup doesn't end
+  it. The previous game lingering in Riot's answer is ignored (`sameLiveGame`).
+  Without a live game to watch (no spectator access, or a discarded tab), coming
+  back to the tab 12+ minutes in syncs history and finishes on the played game.
+  A manual "Game over" button is always there.
+- **Remakes** show a "Skip it" banner: the game is kept (`skipped: 'remake'`) so
+  its match isn't picked again, but doesn't count towards the planned games.
+- **Finishing** saves the session as ended before archiving a "habit" objective;
+  a failed save keeps the review open with its answers.
 - **Reflection**, one question per screen: focus rating 1–5 (process, not
   result) with an optional note; What went well / wrong / could you have done
   differently (After Action Review); one question picked by `deeperPrompt` from

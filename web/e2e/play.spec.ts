@@ -117,7 +117,7 @@ async function setup(context: BrowserContext, games: LeagueMatch[]) {
         status: 'active',
         brief: { ...body.p_brief, carryIn: 'Ping before roaming' },
         plannedGames: body.p_planned_games,
-        games: [{ id: 'g1', startedAt: new Date(Date.now() - 30 * 60000).toISOString() }],
+        games: [{ id: 'g1', startedAt: new Date(Date.now() - 2 * 60000).toISOString() }],
         closing: {},
         revision: 1,
         createdAt: at,
@@ -157,7 +157,7 @@ test('a session: brief, play, reflect, review', async ({ page }) => {
   const played = match(
     'EUW1_9',
     { deaths: 7, kills: 3, assists: 5, win: false },
-    { gameCreation: Date.now() - 25 * 60000 },
+    { gameCreation: Date.now() },
   )
   await setup(page.context(), [played, match('EUW1_1')])
   await page.goto('/#/blocks')
