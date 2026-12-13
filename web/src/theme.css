@@ -232,8 +232,7 @@
   }
 }
 
-[data-theme='dark']
-  :is(.block-title, .block-game textarea, .block-game-head input, .point-list input) {
+[data-theme='dark'] :is(.point-list input, .play-page textarea) {
   color: var(--ink);
   background-color: var(--surface);
   border-color: var(--line);
@@ -241,10 +240,6 @@
 [data-theme='dark'] :is(.objective-number, .objective-phase-icon) {
   color: var(--ink);
   background: var(--surface);
-}
-[data-theme='dark'] .block-card {
-  background: var(--paper);
-  border-color: var(--line);
 }
 [data-theme='dark'] .danger-link {
   color: var(--danger);

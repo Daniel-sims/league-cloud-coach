@@ -21,12 +21,16 @@ export function AddGameDialog({
   added,
   onAdd,
   onAddBlank,
+  blankLabel = 'Add without a match',
+  title = 'Add a game',
   onClose,
 }: {
   repository: LeagueRepository
   added: Set<string>
   onAdd: (game: Game, profileId: string) => void
-  onAddBlank: () => void
+  onAddBlank?: () => void
+  blankLabel?: string
+  title?: string
   onClose: () => void
 }) {
   const [profiles, setProfiles] = useState<LeagueProfile[] | null>(null)
@@ -80,7 +84,7 @@ export function AddGameDialog({
   }
 
   return (
-    <Dialog title="Add a game" onClose={onClose} wide>
+    <Dialog title={title} onClose={onClose} wide>
       <div className="pick-toolbar">
         {profiles && profiles.length > 1 ? (
           <select
@@ -166,9 +170,13 @@ export function AddGameDialog({
         </ul>
       )}
       <div className="dialog-actions pick-actions">
-        <button className="text-link" onClick={onAddBlank}>
-          Add without a match
-        </button>
+        {onAddBlank ? (
+          <button className="text-link" onClick={onAddBlank}>
+            {blankLabel}
+          </button>
+        ) : (
+          <span />
+        )}
         <button className="button" onClick={onClose}>
           Done
         </button>

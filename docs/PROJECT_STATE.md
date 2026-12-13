@@ -1,6 +1,40 @@
 # League Cloud Coach: current project state
 
-Last reviewed: 18 November 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
+Last reviewed: 13 December 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
+
+## Play (replaced Blocks)
+
+New **Play** page (sidebar, second item; `#/play`, `#/play/<id>`), migration
+`202612130001` and frontend only; no edge function change. `#/blocks` links
+redirect to `#/play`. The `play_blocks` table and RPCs stay in the database,
+unused, so earlier notes are not lost; drop them deliberately if wanted.
+
+- **Flow** follows self-regulated learning (plan → play → reflect):
+  the brief lists current objectives; you choose one in-game objective (or a one-off
+  focus), see the previous session's "next session" note and pick 1–5 games.
+  Playing shows only the focus. It polls the `riot` function's `live-game`
+  action every minute while visible; once the game has been seen and a later
+  check finds none, the page moves to the reflection by itself. A manual "Game over"
+  button is always there (needed when the token lacks spectator access).
+- **Reflection**, one question per screen: focus rating 1–5 (process, not
+  result) with an optional note; What went well / wrong / could you have done
+  differently (After Action Review); one question picked by `deeperPrompt` from
+  the game (low focus score, deaths ≥ 6, < 6 CS/min for non-supports, < 35% kill
+  participation, else loss/win), which shows why it was asked; mental state;
+  "Next game, I will…". Empty answers are skipped and not stored. Keys: 1–5
+  for the rating, ⌘/Ctrl+Enter to continue.
+- **Finding the game**: syncs each saved account, then `findPlayedGame` takes
+  the earliest unclaimed game that matches the live game seen, or else that
+  started after the session game began (minus 10 min). It retries every 45 s up to
+  six times while you reflect; "Pick it" / "Not this game?" opens the picker.
+- **Between games**: focus again, the last "next game" note, and a stop
+  suggestion after a tilted game or two losses in a row.
+- **Closing**: what you learned, focus verdict (keep / nearly there / habit;
+  habit archives the objective), next-session note. Ending early drops a game
+  that never started; ending with one unstarted game discards the session.
+- Tests: `supabase/tests/play-sessions-security.sql` (in CI), `lib/play.test.ts`,
+  `components/Play.test.tsx`, `e2e/play.spec.ts` (`PLAY_SHOTS=<dir>` saves
+  screenshots).
 
 ## Matchups
 
@@ -96,7 +130,7 @@ the `stream` function and the frontend deploy together.
   page uses the reading column.
 - **Coach notes**: a name typed while notes were (re)loading is no longer wiped
   (this was the long-failing `running notes` browser test).
-- Home, Summoners, Blocks and Connected apps load lazily; `league.css` stays eager.
+- Home, Summoners, Play (formerly Blocks) and Connected apps load lazily; `league.css` stays eager.
 
 Not code-fixable: the Supabase session sits in localStorage on
 `daniel-sims.github.io`, which every Pages site under that account shares. A

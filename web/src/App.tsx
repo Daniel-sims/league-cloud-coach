@@ -22,7 +22,7 @@ import {
   Copy,
   ExternalLink,
   Film,
-  Layers,
+  Gamepad2,
   FileVideo,
   House,
   Link2,
@@ -80,7 +80,7 @@ import { championIcon, queues } from './lib/league'
 import './league.css'
 
 // Owner pages load on demand, so a coach's watch link (and the review page)
-// don't download Home, Summoners, Blocks or the markdown renderer. A tab opened
+// don't download Home, Summoners, Play or the markdown renderer. A tab opened
 // before a deploy can't fetch the old chunk, so ask for a reload instead of crashing.
 function lazyPage<P extends object>(
   load: () => Promise<ComponentType<P>>,
@@ -110,11 +110,11 @@ const SummonerSearch = lazyPage(
   () => import('./components/Summoners').then((m) => m.SummonerSearch),
   'Summoners',
 )
-const BlockView = lazyPage(
-  () => import('./components/Blocks').then((m) => m.BlockView),
-  'this block',
+const PlaySessionView = lazyPage(
+  () => import('./components/Play').then((m) => m.PlaySessionView),
+  'this session',
 )
-const BlockList = lazyPage(() => import('./components/Blocks').then((m) => m.BlockList), 'Blocks')
+const PlayHome = lazyPage(() => import('./components/Play').then((m) => m.PlayHome), 'Play')
 const MatchupsHome = lazyPage(
   () => import('./components/Matchups').then((m) => m.MatchupsHome),
   'Matchups',
@@ -238,7 +238,7 @@ export function App({ authError = null }: { authError?: string | null }) {
   const local = isDev && route.startsWith('/preview')
   const home = route === '/home'
   const summoners = route === '/summoners' || route.startsWith('/summoners/')
-  const blocks = route === '/blocks' || route.startsWith('/blocks/')
+  const play = route === '/play' || route.startsWith('/play/')
   const objectives = route === '/objectives'
   const matchups = route === '/matchups' || route.startsWith('/matchups/')
   const library = route === '/library' || (local && route === '/preview')
@@ -248,7 +248,7 @@ export function App({ authError = null }: { authError?: string | null }) {
   const knownRoute =
     home ||
     summoners ||
-    blocks ||
+    play ||
     objectives ||
     matchups ||
     library ||
@@ -256,9 +256,11 @@ export function App({ authError = null }: { authError?: string | null }) {
     videoRoute ||
     route.startsWith('/watch/')
   useEffect(() => {
-    if (!knownRoute) window.location.replace('#/home')
-  }, [knownRoute])
-  const blockId = route.match(/^\/blocks\/([a-f0-9-]{36})$/)?.[1]
+    // Play replaced Blocks: old bookmarks land on it.
+    if (route === '/blocks' || route.startsWith('/blocks/')) window.location.replace('#/play')
+    else if (!knownRoute) window.location.replace('#/home')
+  }, [knownRoute, route])
+  const playId = route.match(/^\/play\/([a-f0-9-]{36})$/)?.[1]
   const matchupRoute = route.match(/^\/matchups\/(\d{1,6})\/(\d{1,6})(\/stats)?$/)
   const summonerRoute = route.match(/^\/summoners\/([a-z0-9]+)\/([A-Za-z0-9_-]{20,100})$/)
 
@@ -384,6 +386,13 @@ export function App({ authError = null }: { authError?: string | null }) {
             {home && <ChevronRight size={14} className="nav-chevron" />}
           </a>
           {!local && (
+            <a className={`nav-item ${play ? 'active' : ''}`} href="#/play">
+              <Gamepad2 size={18} />
+              Play
+              {play && <ChevronRight size={14} className="nav-chevron" />}
+            </a>
+          )}
+          {!local && (
             <a className={`nav-item ${objectives ? 'active' : ''}`} href="#/objectives">
               <Target size={18} />
               Learning objectives
@@ -402,13 +411,6 @@ export function App({ authError = null }: { authError?: string | null }) {
               <Search size={18} />
               Summoners
               {summoners && <ChevronRight size={14} className="nav-chevron" />}
-            </a>
-          )}
-          {!local && (
-            <a className={`nav-item ${blocks ? 'active' : ''}`} href="#/blocks">
-              <Layers size={18} />
-              Blocks
-              {blocks && <ChevronRight size={14} className="nav-chevron" />}
             </a>
           )}
           <a
@@ -480,8 +482,8 @@ export function App({ authError = null }: { authError?: string | null }) {
                   ? 'Home'
                   : summoners
                     ? 'Summoners'
-                    : blocks
-                      ? 'Blocks'
+                    : play
+                      ? 'Play'
                       : objectives
                         ? 'Learning objectives'
                         : matchups
@@ -568,10 +570,10 @@ export function App({ authError = null }: { authError?: string | null }) {
                 />
               ) : matchups && session ? (
                 <MatchupsHome key={session.user.id} />
-              ) : blocks && session && blockId ? (
-                <BlockView key={`${session.user.id}:${blockId}`} id={blockId} />
-              ) : blocks && session ? (
-                <BlockList key={session.user.id} />
+              ) : play && session && playId ? (
+                <PlaySessionView key={`${session.user.id}:${playId}`} id={playId} />
+              ) : play && session ? (
+                <PlayHome key={session.user.id} />
               ) : summoners && session && summonerRoute ? (
                 <SummonerProfile
                   key={`${session.user.id}:${summonerRoute[1]}:${summonerRoute[2]}`}
