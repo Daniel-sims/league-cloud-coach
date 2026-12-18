@@ -3,6 +3,7 @@ import type Hls from 'hls.js'
 import { LoaderCircle } from 'lucide-react'
 import { SeekControls, seekPosition, useSeekKeys } from './SeekControls'
 import {
+  randomCapability,
   streamRequest,
   StreamAccessError,
   viewerSession,
@@ -16,6 +17,7 @@ export function StreamPlayer({
   title,
   recordingId,
   shareToken,
+  unlimited = false,
   onController,
   showSeekControls = true,
   nativeControls = true,
@@ -23,16 +25,18 @@ export function StreamPlayer({
   title: string
   recordingId?: string
   shareToken?: string
+  /** The link for anyone: nothing is claimed, so the video loads straight away. */
+  unlimited?: boolean
   onController?: (controller: PlayerController | null) => void
   showSeekControls?: boolean
   /** Off when the review page supplies its own control bar. */
   nativeControls?: boolean
 }) {
   const video = useRef<HTMLVideoElement>(null)
-  const [started, setStarted] = useState(Boolean(recordingId))
+  const [started, setStarted] = useState(Boolean(recordingId) || unlimited)
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(Boolean(recordingId))
+  const [loading, setLoading] = useState(Boolean(recordingId) || unlimited)
   const [remaining, setRemaining] = useState<number | null>(null)
   const [stopped, setStopped] = useState(false)
   const [canSeek, setCanSeek] = useState(false)
@@ -166,7 +170,9 @@ export function StreamPlayer({
     const media = video.current!
     let session: string | null = null
     try {
-      session = shareToken ? viewerSession(shareToken) : null
+      // An unlimited link records no session, so any value will do and no
+      // browser storage is needed.
+      session = shareToken ? (unlimited ? randomCapability() : viewerSession(shareToken)) : null
     } catch {
       setStopped(true)
       setError('Enable browser session storage to start a review session, then try again.')
@@ -303,7 +309,7 @@ export function StreamPlayer({
       media.removeAttribute('src')
       media.load()
     }
-  }, [started, attempt, recordingId, shareToken])
+  }, [started, attempt, recordingId, shareToken, unlimited])
   return (
     <div className="player-wrap">
       {!started ? (

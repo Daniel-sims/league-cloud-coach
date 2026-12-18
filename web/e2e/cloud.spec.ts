@@ -5,6 +5,8 @@ import { expect, test, type BrowserContext } from '@playwright/test'
 const ownerId = '11111111-1111-4111-8111-111111111111'
 const recordingId = '44444444-4444-4444-8444-444444444444'
 const token = 'a'.repeat(64)
+/** The link for anyone, which is unlimited for Stream recordings. */
+const openToken = 'c'.repeat(64)
 const user = {
   id: ownerId,
   aud: 'authenticated',
@@ -94,7 +96,18 @@ async function mockBackend(context: BrowserContext, state: Fixture) {
         expiresAt: new Date(Date.now() + 300000).toISOString(),
         sessionExpiresAt: null,
       }
-    if (name === 'stream' && (args.action === 'start' || args.action === 'renew')) {
+    if (
+      name === 'stream' &&
+      (args.action === 'start' || args.action === 'renew') &&
+      args.token === openToken &&
+      state.shared
+    )
+      result = {
+        url: 'https://customer-test.cloudflarestream.com/keyboard-review.wav',
+        expiresAt: new Date(Date.now() + 300000).toISOString(),
+        sessionExpiresAt: null,
+      }
+    else if (name === 'stream' && (args.action === 'start' || args.action === 'renew')) {
       await route.fulfill({
         status: 410,
         contentType: 'application/json',
@@ -121,7 +134,7 @@ async function mockBackend(context: BrowserContext, state: Fixture) {
     }
     if (name === 'create_recording_share') {
       state.shared = true
-      result = token
+      result = openToken
     }
     if (name === 'revoke_recording_share') state.shared = false
     if (name === 'list_recording_guests')
@@ -133,7 +146,23 @@ async function mockBackend(context: BrowserContext, state: Fixture) {
       result = token
     }
     if (name === 'revoke_guest_link') state.shared = false
-    if (name === 'resolve_recording_share')
+    if (name === 'resolve_recording_share' && args.p_token === openToken)
+      result =
+        state.shared && state.rows[0]
+          ? [
+              {
+                title: state.rows[0].title,
+                youtube_video_id: state.rows[0].youtube_video_id,
+                recorded_on: state.rows[0].recorded_on,
+                provider: state.rows[0].provider,
+                stream_video_id: state.rows[0].stream_video_id,
+                guest_name: null,
+                guest_key: null,
+                unlimited: true,
+              },
+            ]
+          : []
+    else if (name === 'resolve_recording_share')
       result =
         state.shared && args.p_token === token && state.rows[0]
           ? [
@@ -255,7 +284,7 @@ test('Stream owner adds a video ID and guest must explicitly start private playb
   await page.getByRole('dialog').getByRole('button', { name: 'Add video', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Private Stream review', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Share', exact: true }).click()
-  await expect(page.getByText(/One browser session per link/)).toBeVisible()
+  await expect(page.getByText(/A guest link works in one browser for two hours/)).toBeVisible()
   await page.getByLabel('Who is this link for?').fill('Coach')
   await page.getByRole('button', { name: 'Create link', exact: true }).click()
   const link = await page.getByLabel('Watch link for Coach', { exact: true }).inputValue()
@@ -277,6 +306,51 @@ test('Stream owner adds a video ID and guest must explicitly start private playb
   await expect(guest.getByRole('button', { name: 'Start session', exact: true })).toBeVisible()
   expect(claims).toBe(1)
   await context.close()
+})
+
+test('Stream link for anyone plays at once for several viewers until the owner stops it', async ({
+  page,
+  browser,
+}) => {
+  const state: Fixture = {
+    rows: [
+      {
+        id: recordingId,
+        title: 'Open Stream review',
+        youtube_video_id: null,
+        provider: 'stream',
+        stream_video_id: 'd'.repeat(32),
+        recorded_on: '2026-11-09',
+        created_at: '2026-11-09T12:00:00Z',
+        has_share: false,
+      },
+    ],
+    member: true,
+    shared: false,
+  }
+  await mockBackend(page.context(), state)
+  await setOwnerSession(page.context())
+  await page.goto('/#/library')
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  await page.getByText('Link for anyone', { exact: true }).click()
+  await expect(page.getByText(/as many people as you like, with no time limit/)).toBeVisible()
+  await page.getByRole('button', { name: 'Create share link' }).click()
+  const link = await page.getByLabel('Your watch link', { exact: true }).inputValue()
+  expect(link).toContain(openToken)
+  const viewers = await Promise.all([browser.newContext(), browser.newContext()])
+  for (const context of viewers) {
+    await mockBackend(context, state)
+    const viewer = await context.newPage()
+    await viewer.goto(link)
+    await expect(viewer.getByLabel('Open Stream review', { exact: true })).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Start session' })).toHaveCount(0)
+    await expect(viewer.getByText(/minutes? remaining/)).toHaveCount(0)
+  }
+  await page.getByRole('button', { name: 'Stop sharing this app link' }).click()
+  const late = await viewers[0].newPage()
+  await late.goto(link)
+  await expect(late.getByRole('heading', { name: 'This game isn’t shared here.' })).toBeVisible()
+  await Promise.all(viewers.map((context) => context.close()))
 })
 
 test('owner uploads directly to Cloudflare and the library waits for processing', async ({

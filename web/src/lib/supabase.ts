@@ -137,14 +137,18 @@ export async function streamRequest<T = PlaybackLease>(
   return data as T
 }
 
+export function randomCapability(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) =>
+    x.toString(16).padStart(2, '0'),
+  ).join('')
+}
+
 // Kept per tab: refresh resumes the same claim, another browser cannot claim it.
 export function viewerSession(token: string): string {
   const storageKey = `stream-session:${token}`
   let session = sessionStorage.getItem(storageKey)
   if (!session || !/^[a-f0-9]{64}$/.test(session)) {
-    session = Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) =>
-      x.toString(16).padStart(2, '0'),
-    ).join('')
+    session = randomCapability()
     sessionStorage.setItem(storageKey, session)
   }
   return session

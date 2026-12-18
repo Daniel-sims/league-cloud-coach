@@ -1,6 +1,23 @@
 # League Cloud Coach: current project state
 
-Last reviewed: 13 December 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
+Last reviewed: 18 December 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
+
+## Unlimited link for anyone (Stream)
+
+The share panel's "Link for anyone" (formerly "Link without a name") is now
+unlimited for Stream recordings: no Start session, no browser claim, no two-hour
+session and no seven-day start window. Any number of people can watch at once
+until the owner chooses Stop sharing or replaces the link. Migration
+`202612180001` adds `recording_shares.unlimited`; `create_recording_share` sets
+it with `start_before = 'infinity'`, so every existing capability check keeps
+accepting the link until revocation, and `authorize_stream_share` signs leases
+for any viewer without recording a session. `resolve_recording_share` returns
+`unlimited` so the watch page loads the player straight away. Named guest links
+keep their single-browser two-hour session. Links created before the migration
+keep their old one-viewer rules until replaced. Playback leases stay five
+minutes, so stopping still takes up to five minutes to cut off current viewers.
+Unlimited links have no viewing cap, so Cloudflare minutes are bounded only by
+who has the link.
 
 ## Play (replaced Blocks)
 
@@ -233,7 +250,7 @@ Share now creates one link *per person* ("Coach Sam"). Their comments, notes and
 stills carry that name from any browser (a trigger stamps the owner-set name, so a
 browser cannot choose it), and replacing a link keeps the person's identity.
 Each guest has their own Stream session, so several people can watch at once.
-The old anyone-with-the-link share remains under "Link without a name".
+The old anyone-with-the-link share remains under "Link for anyone" (unlimited since December 2026; see above).
 The owner now also reads every guest's running notes live (read-only, "Guest notes");
 guests still see only their own draft. The review timeline polls every 8 seconds
 (only re-rendering when something changed) and notes every 6 seconds, which is the

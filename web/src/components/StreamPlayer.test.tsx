@@ -67,6 +67,24 @@ it('loads owner playback without claiming a guest session or requiring an extra 
   expect(screen.getByLabelText('My recording')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start session' })).not.toBeInTheDocument()
 })
+it('plays an unlimited link straight away with no session or countdown', async () => {
+  vi.mocked(streamRequest).mockClear()
+  vi.mocked(streamRequest).mockResolvedValue({ ...lease(), sessionExpiresAt: null })
+  await act(async () => {
+    render(<StreamPlayer shareToken={'a'.repeat(64)} unlimited title="Open game" />)
+  })
+  expect(screen.queryByRole('button', { name: 'Start session' })).not.toBeInTheDocument()
+  expect(streamRequest).toHaveBeenCalledExactlyOnceWith('start', {
+    token: 'a'.repeat(64),
+    session: expect.stringMatching(/^[a-f0-9]{64}$/),
+  })
+  expect(screen.getByLabelText('Open game')).toBeInTheDocument()
+  await act(async () => {
+    vi.advanceTimersByTime(250000)
+  })
+  expect(streamRequest).toHaveBeenLastCalledWith('renew', expect.anything())
+  expect(screen.queryByText(/remaining/)).not.toBeInTheDocument()
+})
 it('shows loading until media is ready and again when playback buffers', async () => {
   await start()
   const media = screen.getByLabelText('Private game')

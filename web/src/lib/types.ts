@@ -35,6 +35,8 @@ export type WatchVideo = Pick<
   /** Set when the link was made for a named guest; the owner chose the name. */
   guest_name?: string | null
   guest_key?: string | null
+  /** The link for anyone: no session to start, no viewer or time limit. */
+  unlimited?: boolean | null
 }
 export type VideoInput = Pick<
   Recording,

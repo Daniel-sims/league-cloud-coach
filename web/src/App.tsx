@@ -707,15 +707,17 @@ export function App({ authError = null }: { authError?: string | null }) {
               <div>
                 <h3>Review together</h3>
                 <p>
-                  Your coach opens the link without signing in and chooses Start session for a
-                  private recording. They add comments and drawings at any moment and keep running
-                  notes, which you can follow live; Complete review shares their finished notes.
+                  Your coach opens the link without signing in; a guest link to a private recording
+                  asks them to choose Start session first. They add comments and drawings at any
+                  moment and keep running notes, which you can follow live; Complete review shares
+                  their finished notes.
                 </p>
               </div>
             </li>
           </ol>
           <div className="notice">
-            Stream links allow one two-hour browser session. YouTube links remain unlisted sharing:
+            Stream guest links allow one two-hour browser session; the link for anyone lets any
+            number of people watch until you stop sharing it. YouTube links remain unlisted sharing:
             anyone with the YouTube link can watch. To stop YouTube access, make it Private or
             delete it in YouTube Studio.
           </div>
@@ -1621,7 +1623,7 @@ function ShareDialog({
             <>
               {repository.guests && <GuestLinks record={record} repository={repository} />}
               <details className="anyone-link" open={!repository.guests}>
-                <summary>Link without a name</summary>
+                <summary>Link for anyone</summary>
                 {link ? (
                   <>
                     <label className="form-label" htmlFor="share-link">
@@ -1649,9 +1651,11 @@ function ShareDialog({
                 ) : (
                   <>
                     <p>
-                      {active
-                        ? 'This video already has a shared watch page. Creating a replacement disables the previous app link.'
+                      {record.provider === 'stream'
+                        ? 'Anyone with this link can watch: as many people as you like, with no time limit, until you stop sharing it.'
                         : 'Create a watch page that anyone with the link can open.'}
+                      {active &&
+                        ' This video already has one. Replacing it turns off the old link for everyone.'}
                     </p>
                     <button className="button share-primary" onClick={create} disabled={busy}>
                       {busy ? <LoaderCircle className="spin" size={16} /> : <Link2 size={16} />}
@@ -1673,7 +1677,7 @@ function ShareDialog({
       )}
       <p className="share-fineprint">
         {record.provider === 'stream'
-          ? 'One browser session per link. Start within seven days; access ends two hours after starting. Replacing the link or stopping sharing can take up to five minutes to stop access; buffered video may continue playing.'
+          ? 'A guest link works in one browser for two hours, and must be started within seven days. The link for anyone has no limits. Stopping or replacing a link can take up to five minutes to stop access; buffered video may continue playing.'
           : 'Anyone with the underlying YouTube link can still watch. To stop access to the video itself, make it Private or delete it in YouTube Studio.'}
       </p>
     </Dialog>
@@ -2178,6 +2182,7 @@ function Watch({ token }: { token: string }) {
                   <StreamPlayer
                     key={token}
                     shareToken={token}
+                    unlimited={Boolean(video.unlimited)}
                     title={video.title}
                     onController={onController}
                     showSeekControls={false}

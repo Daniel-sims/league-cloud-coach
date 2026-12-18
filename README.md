@@ -1,6 +1,6 @@
 # League Cloud Coach
 
-A static web app for League match history, player statistics, a personal recording library and account-free watch links. Upload recordings directly to Cloudflare Stream for private two-hour sessions, add an existing Stream video ID, or use unlisted YouTube links.
+A static web app for League match history, player statistics, a personal recording library and account-free watch links. Upload recordings directly to Cloudflare Stream and share them with named guests (private two-hour sessions) or an unlimited link for anyone that you can stop at any time, add an existing Stream video ID, or use unlisted YouTube links.
 
 **Deployment status:** The Stream migration and backend function are deployed, with Cloudflare credentials stored in backend secrets. See [current project state](docs/PROJECT_STATE.md) for frontend publication and live acceptance status before configuring or publishing.
 
@@ -223,7 +223,9 @@ Cloudflare temporarily reserves the selected maximum duration from your availabl
 4. Preview and apply the pending append-only migration, then deploy from the repository root: `supabase functions deploy stream --project-ref YOUR_PROJECT_REF`. The checked-in function configuration sets `verify_jwt = false` because guests authenticate with capabilities. The handler verifies owner JWTs with Supabase Auth and checks membership before owner actions. Do not push the entire local auth configuration.
 5. Export/synchronize the web-only repository, verify its changes, then publish the frontend through its existing Pages workflow. Backend deployment must precede the frontend. Never push native history into the web repository.
 6. Sign in, choose **Add video → Cloudflare Stream**, paste the 32-character video ID, enter a title, and save. The backend rejects videos outside the configured account, videos still processing, and videos without signed-URL protection.
-7. Create a share and open it in a signed-out browser. Metadata lookup does not claim the session; **Start session** claims it atomically. Check audio, HUD readability, duration, seeking, pause/resume, refresh, and renewal beyond five minutes with the actual recording. Verify a different browser cannot claim it, and that revocation/replacement ends renewal. Verify expiry with an actual session before describing live acceptance as complete.
+7. Create a guest link and open it in a signed-out browser. Metadata lookup does not claim the session; **Start session** claims it atomically. Check audio, HUD readability, duration, seeking, pause/resume, refresh, and renewal beyond five minutes with the actual recording. Verify a different browser cannot claim it, and that revocation/replacement ends renewal. Verify expiry with an actual session before describing live acceptance as complete.
+
+The **Link for anyone** is different: it claims nothing and has no session deadline or start window, so any number of browsers can watch at once until the owner stops or replaces it (each still receives five-minute playback leases). Anyone the link is forwarded to can watch, and there is no viewing cap.
 
 The database stores only hashes of share and viewer-session capabilities. The viewer secret is kept in per-tab session storage. Reloads reuse it and cannot extend the two-hour deadline; closing/losing that tab may require the owner to issue a replacement. Duplicating a tab may copy browser session storage; this is a session claim, not a guarantee of one physical viewer or a hard spending cap. Anyone obtaining both capabilities or a still-valid playback URL can reuse them during their validity.
 
