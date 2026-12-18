@@ -525,7 +525,10 @@ test('uploaded video uses precise keyboard seek steps without the native default
       ),
     )
     .toBe(120)
+  // The video starts by itself; pause it so the seek positions stay exact.
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(false)
   await video.evaluate((element: HTMLVideoElement) => {
+    element.pause()
     element.currentTime = 50
     element.playbackRate = 2
   })

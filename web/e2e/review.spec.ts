@@ -626,8 +626,11 @@ test('companion approval is explicit and imported ultimate markers seek for a si
   await watch.getByRole('button', { name: 'Start session', exact: true }).click()
   const marker = watch.getByRole('button', { name: 'Cast ultimate', exact: true })
   await expect(marker).toBeEnabled()
-  await marker.click()
   const video = watch.locator('video')
+  // The video starts by itself; pause it so the seek lands exactly.
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false)
+  await video.evaluate((v: HTMLVideoElement) => v.pause())
+  await marker.click()
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(35, 0)
   await watch.screenshot({ path: testInfo.outputPath('ultimate-marker.png'), fullPage: true })
   await coach.close()
@@ -1508,7 +1511,12 @@ test('our control bar replaces the browser controls: one action per key, click a
   const scrubber = bar.getByRole('slider', { name: 'Seek' })
   await expect(scrubber).toHaveAttribute('aria-valuemax', '1800')
   await expect(bar.locator('.bar-marker').first()).toBeAttached()
-  await video.evaluate((v: HTMLVideoElement) => {
+  // The video starts by itself; pause it before counting play/pause toggles.
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false)
+  await video.evaluate(async (v: HTMLVideoElement) => {
+    const paused = new Promise((resolve) => v.addEventListener('pause', resolve, { once: true }))
+    v.pause()
+    await paused
     const w = window as unknown as { toggles: number }
     w.toggles = 0
     v.addEventListener('play', () => w.toggles++)
