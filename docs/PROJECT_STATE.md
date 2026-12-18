@@ -2,6 +2,18 @@
 
 Last reviewed: 18 December 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
 
+## Review page always maximised; Stream autoplay
+
+The review (owner video page and watch links) is always in the former cinema
+layout: video and full-height timeline fill the window with no app sidebar, top
+bar, video bar or watch footer. The cinema toggle, the player bar's Full screen
+button and the F shortcut are gone. Collapsing the timeline leaves only the
+Show timeline rail (no cinema or settings buttons). The owner's Share video
+action moved into the cog (Video settings) menu; leaving the page is by the
+browser's Back button. Stream playback now starts by itself once the video can
+play; if the browser refuses sound (no interaction yet, e.g. an unlimited link
+opened directly), it plays muted and shows an Unmute button. Frontend only.
+
 ## Unlimited link for anyone (Stream)
 
 The share panel's "Link for anyone" (formerly "Link without a name") is now

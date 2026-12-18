@@ -1205,6 +1205,12 @@ strong {
 .player-loading.over-video {
   background: rgba(0, 0, 0, 0.35);
 }
+.player-unmute {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+}
 .player-error {
   position: absolute;
   inset: 0;

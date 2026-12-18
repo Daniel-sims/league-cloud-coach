@@ -2051,6 +2051,13 @@ function OwnVideo({
               recordedOn={record.recorded_on}
               syncRequest={syncRequest}
               onSyncState={setSynced}
+              onShare={() => {
+                if (synced) setShare(true)
+                else {
+                  setWantsShare(true)
+                  setSyncRequest((n) => n + 1)
+                }
+              }}
               renderPlayer={(onController) =>
                 record.provider === 'stream' ? (
                   <StreamPlayer

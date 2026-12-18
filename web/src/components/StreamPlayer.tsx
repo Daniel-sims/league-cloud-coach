@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type Hls from 'hls.js'
-import { LoaderCircle } from 'lucide-react'
+import { LoaderCircle, VolumeX } from 'lucide-react'
 import { SeekControls, seekPosition, useSeekKeys } from './SeekControls'
 import {
   randomCapability,
@@ -41,6 +41,8 @@ export function StreamPlayer({
   const [stopped, setStopped] = useState(false)
   const [canSeek, setCanSeek] = useState(false)
   const [playing, setPlaying] = useState(false)
+  // The browser refused to start with sound, so playback started muted.
+  const [soundBlocked, setSoundBlocked] = useState(false)
   const [aspectRatio, setAspectRatio] = useState(16 / 9)
   // Once a frame has been shown, later buffering holds it under a spinner.
   const [hasFrame, setHasFrame] = useState(false)
@@ -168,6 +170,24 @@ export function StreamPlayer({
     let restorePosition: (() => void) | undefined
     let playlists = new SignedPlaylists()
     const media = video.current!
+    // Start playing as soon as the video can. Browsers may refuse sound before
+    // the viewer has interacted with the page; then play muted and offer Unmute.
+    const autoplay = () => {
+      if (disposed || terminated) return
+      media.play()?.catch(() => {
+        if (disposed || terminated || media.muted) return
+        media.muted = true
+        media
+          .play()
+          ?.then(() => {
+            if (!disposed) setSoundBlocked(true)
+          })
+          .catch(() => {
+            media.muted = false
+          })
+      })
+    }
+    media.addEventListener('canplay', autoplay, { once: true })
     let session: string | null = null
     try {
       // An unlimited link records no session, so any value will do and no
@@ -300,6 +320,8 @@ export function StreamPlayer({
     }, 1000)
     return () => {
       disposed = true
+      media.removeEventListener('canplay', autoplay)
+      setSoundBlocked(false)
       clearInterval(timer)
       clearTimeout(waitTimer.current)
       clearTimeout(resync.current.timer)
@@ -361,6 +383,9 @@ export function StreamPlayer({
                 setPlaying(false)
               }}
               onPlay={() => setPlaying(true)}
+              onVolumeChange={(event) => {
+                if (!event.currentTarget.muted) setSoundBlocked(false)
+              }}
               onPause={() => setPlaying(false)}
               onEnded={() => setPlaying(false)}
               onRateChange={(event) => speedChanged(event.currentTarget)}
@@ -385,6 +410,20 @@ export function StreamPlayer({
                 }
               }}
             />
+            {soundBlocked && !stopped && (
+              <button
+                type="button"
+                className="button button-small player-unmute"
+                onClick={() => {
+                  const media = video.current
+                  if (media) media.muted = false
+                  setSoundBlocked(false)
+                }}
+              >
+                <VolumeX size={15} aria-hidden="true" />
+                Unmute
+              </button>
+            )}
             {loading && !stopped && (
               <div className={`player-loading${hasFrame ? ' over-video' : ''}`} role="status">
                 <LoaderCircle className="spin" size={26} aria-hidden="true" />

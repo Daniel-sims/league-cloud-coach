@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, CheckCircle2, Copy, NotebookPen, Clock3 } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { ObjectivesDialog } from './LearningObjectives'
@@ -309,11 +309,9 @@ function NotesError({ notebook }: { notebook: ReviewNotebookModel }) {
 export function ReviewNotebook({
   notebook,
   timeLabel,
-  cinemaControl,
 }: {
   notebook: ReviewNotebookModel
   timeLabel?: () => string
-  cinemaControl?: ReactNode
 }) {
   const textarea = useRef<HTMLTextAreaElement>(null)
   const ownPublished = notebook.data.reviews.find((review) => review.mine)
@@ -323,7 +321,6 @@ export function ReviewNotebook({
       <header className="review-header">
         <h2>Review notes</h2>
         <div className="review-tools">
-          {cinemaControl}
           <button
             className="button secondary button-small"
             onClick={() => notebook.setView('timeline')}

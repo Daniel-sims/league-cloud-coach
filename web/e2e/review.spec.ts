@@ -401,7 +401,12 @@ const inList = (row: ReturnType<Page['locator']>) =>
 async function seekVideo(page: Page, label: string, seconds: number) {
   const video = page.getByLabel(label, { exact: true })
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration)).toBe(120)
-  await video.evaluate((v: HTMLVideoElement, s) => (v.currentTime = s), seconds)
+  // The video starts itself; pause it so positions stay exact.
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false)
+  await video.evaluate((v: HTMLVideoElement, s) => {
+    v.pause()
+    v.currentTime = s
+  }, seconds)
   return video
 }
 
@@ -489,9 +494,11 @@ test('owner attaches the game, syncs the clock and comments; a signed-out coach 
     (await page.getByRole('group', { name: 'Player controls' }).boundingBox())!.y,
   ).toBeGreaterThanOrEqual(stage.y + stage.height - 1)
   expect(wrap.bottom).toBeLessThanOrEqual(958)
-  expect(Math.abs(panel!.y + panel!.height - (958 - 24))).toBeLessThan(2)
+  // The review always fills the window: the timeline runs top to bottom.
+  expect(panel!.y).toBe(0)
+  expect(Math.abs(panel!.y + panel!.height - 958)).toBeLessThan(2)
   expect(Math.round((stage.width / stage.height) * 9)).toBe(16)
-  expect(panel!.x).toBeGreaterThan(stage.right)
+  expect(panel!.x).toBeGreaterThanOrEqual(stage.right)
   await page.screenshot({ path: testInfo.outputPath('review-owner-collapsed.png') })
   // Dragging the divider left widens the timeline; the width is remembered.
   const handle = page.getByRole('separator', { name: 'Resize timeline' })
@@ -508,21 +515,24 @@ test('owner attaches the game, syncs the clock and comments; a signed-out coach 
   ).toBeGreaterThan(panel!.width + 140)
   await expect(page.getByRole('group', { name: 'Video seek controls' })).toHaveCount(0)
   await page.locator('body').click({ position: { x: 10, y: 10 } })
+  await video.evaluate((v: HTMLVideoElement) => v.pause())
   await page.keyboard.press('Space')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false)
   await page.keyboard.press('Space')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true)
   await page.getByRole('button', { name: 'Hide timeline' }).click()
   await expect(timeline).toHaveCount(0)
-  await page.getByLabel('Video settings', { exact: true }).click()
+  // Collapsed, only the button to bring the timeline back remains.
+  await expect(page.locator('.review-collapsed-tools button')).toHaveCount(1)
+  await expect(page.getByLabel(/Video settings/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Draw', exact: true })).toBeVisible()
-  await page.getByLabel('Video settings', { exact: true }).click()
   await page.screenshot({ path: testInfo.outputPath('review-timeline-hidden.png') })
   await page.getByRole('button', { name: 'Show timeline' }).click()
   await expect(timeline).toBeVisible()
-  // The sidebar is back on the library page.
+  // The page chrome is hidden on the review; the sidebar is back on the library page.
   const reviewUrl = page.url()
-  await page.getByRole('link', { name: 'Back to library' }).click()
+  await expect(page.getByRole('link', { name: 'Back to library' })).toBeHidden()
+  await page.goto('/#/library')
   await expect(page).toHaveURL(/#\/library$/)
   await expect(page.getByRole('heading', { name: /Video library/ })).toBeVisible()
   await expect(page.locator('#app-sidebar')).toBeVisible()
@@ -651,7 +661,7 @@ async function expectOneHeaderMenu(page: Page) {
   const filter = page.getByLabel(/Filter timeline/)
   await settings.click()
   // On stacked mobile layouts the open tools menu can overlap the timeline.
-  await page.locator('.video-bar').click()
+  await page.getByRole('heading', { name: 'Timeline', exact: true }).click()
   await expect(page.locator('.review-menu-panel')).toHaveCount(0)
   await filter.click()
   await expect(page.locator('.review-menu-panel')).toHaveCount(1)
@@ -684,13 +694,13 @@ test('desktop timeline fills the available window independently of the video hei
   await expect
     .poll(async () => {
       const box = (await timeline.boundingBox())!
-      return Math.abs(box.y + box.height - (1126 - 24))
+      return Math.abs(box.y + box.height - 1126)
     })
     .toBeLessThan(2)
   const initial = (await timeline.boundingBox())!
   const player = (await wrap.boundingBox())!
-  // The player and its bar sit on the timeline's bottom edge.
-  expect(Math.abs(player.y + player.height - (initial.y + initial.height))).toBeLessThan(2)
+  // The player and its bar sit centred beside the full-height timeline.
+  expect(Math.abs(player.y + player.height / 2 - (initial.y + initial.height / 2))).toBeLessThan(2)
   expect(
     await page.locator('.player-stage').evaluate((element) => ({
       radius: getComputedStyle(element).borderRadius,
@@ -730,10 +740,22 @@ test('desktop timeline fills the available window independently of the video hei
       return Math.abs(bounds.width / bounds.height - 1.5)
     })
     .toBeLessThan(0.01)
+  // The fit (and the timeline width) are re-measured a frame after the new
+  // proportions arrive.
+  await expect
+    .poll(async () => {
+      const box = (await wrap.boundingBox())!
+      const col = (await page.locator('.review-video').boundingBox())!
+      return (
+        Math.abs(box.y + box.height / 2 - (col.y + col.height / 2)) < 2 &&
+        Math.abs(box.x + box.width / 2 - (col.x + col.width / 2)) < 2
+      )
+    })
+    .toBe(true)
   const fitted = (await wrap.boundingBox())!
   const column = (await page.locator('.review-video').boundingBox())!
-  // Sits on the column's bottom edge, centred across it.
-  expect(Math.abs(fitted.y + fitted.height - (column.y + column.height))).toBeLessThan(2)
+  // Centred in the column.
+  expect(Math.abs(fitted.y + fitted.height / 2 - (column.y + column.height / 2))).toBeLessThan(2)
   expect(Math.abs(fitted.x + fitted.width / 2 - (column.x + column.width / 2))).toBeLessThan(2)
   expect(
     Math.min(Math.abs(fitted.height - column.height), Math.abs(fitted.width - column.width)),
@@ -752,7 +774,7 @@ test('desktop timeline fills the available window independently of the video hei
   await expect
     .poll(async () => {
       const box = (await timeline.boundingBox())!
-      return Math.abs(box.y + box.height - (820 - 24))
+      return Math.abs(box.y + box.height - 820)
     })
     .toBeLessThan(2)
   expect((await timeline.boundingBox())!.height).toBeLessThan(initial.height - 300)
@@ -760,8 +782,8 @@ test('desktop timeline fills the available window independently of the video hei
   await expect
     .poll(async () => Math.abs((await timeline.boundingBox())!.height - 844 * 0.75))
     .toBeLessThan(2)
-  expect((await timeline.boundingBox())!.y).toBeGreaterThan(
-    (await wrap.boundingBox())!.y + (await wrap.boundingBox())!.height,
+  expect((await timeline.boundingBox())!.y).toBeGreaterThanOrEqual(
+    (await wrap.boundingBox())!.y + (await wrap.boundingBox())!.height - 1,
   )
   await expectHeaderMenuFits(page, /Video settings/)
   await expectHeaderMenuFits(page, /Filter timeline/)
@@ -1033,7 +1055,7 @@ test('signed-out coaches can draw, capture and delete their own stills while pla
 })
 
 for (const owner of [true, false]) {
-  test(`cinema mode keeps video and timeline for ${owner ? 'owners' : 'shared viewers'}`, async ({
+  test(`the review always fills the window for ${owner ? 'owners' : 'shared viewers'}`, async ({
     page,
   }, testInfo) => {
     const state: State = {
@@ -1054,15 +1076,13 @@ for (const owner of [true, false]) {
     if (!owner) await page.getByRole('button', { name: 'Start session' }).click()
     const video = await seekVideo(page, 'Ranked mid review', 30)
     const originalVideo = await video.elementHandle()
-    // The watch page opens straight onto the recording, with no site bar above it.
-    if (!owner) await expect(page.getByRole('banner')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Enter cinema mode' }).click()
     await expect(
       page.locator('.topbar, .sidebar, .video-bar, .watch-footer').filter({ visible: true }),
     ).toHaveCount(0)
+    // No way to leave the maximised layout.
+    await expect(page.getByRole('button', { name: /cinema mode|full screen/i })).toHaveCount(0)
     const timeline = page.getByRole('region', { name: 'Review timeline' })
     await expect(timeline).toBeVisible()
-    await expect(timeline.getByRole('button', { name: 'Exit cinema mode' })).toBeVisible()
     await expect(
       page.locator('.review-video').getByRole('button', { name: 'Draw', exact: true }),
     ).toBeVisible()
@@ -1083,32 +1103,42 @@ for (const owner of [true, false]) {
         return { background: style.backgroundColor, radius: style.borderRadius }
       }),
     ).toEqual({ background: 'rgb(0, 0, 0)', radius: '0px' })
-    expect(await video.evaluate((v, original) => v === original, originalVideo)).toBe(true)
-    expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(30)
     await page.getByLabel(owner ? /Video settings/ : /Filter timeline/).click()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('button', { name: 'Exit cinema mode' })).toBeVisible()
     await expect(page.locator('.review-menu-panel')).toHaveCount(0)
+    await expect(timeline).toBeVisible()
     if (owner) {
+      // Sharing moved into the settings menu, since the page's top bar is gone.
+      await page.getByLabel(/Video settings/).click()
+      await page.getByRole('button', { name: 'Share video', exact: true }).click()
+      await expect(page.getByRole('dialog', { name: 'Share recording' })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
       await page.getByLabel(/Video settings/).click()
       await page.getByRole('button', { name: 'Change game', exact: true }).click()
       await expect(page.getByRole('dialog')).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog')).toHaveCount(0)
-      await expect(page.getByRole('button', { name: 'Exit cinema mode' })).toBeVisible()
     }
-    await page.screenshot({ path: testInfo.outputPath('cinema-desktop.png') })
+    // Collapsed, only the button to bring the timeline back remains, beside the video.
+    await page.getByRole('button', { name: 'Hide timeline' }).click()
+    await expect(timeline).toHaveCount(0)
+    const tools = page.locator('.review-collapsed-tools')
+    await expect(tools.getByRole('button')).toHaveCount(1)
+    await expect(tools.getByRole('button', { name: 'Show timeline' })).toBeVisible()
+    await expect(page.getByLabel(/Video settings|Filter timeline/)).toHaveCount(0)
+    const rail = (await tools.boundingBox())!
+    expect(rail.x + rail.width).toBeLessThanOrEqual(1440)
+    await page.screenshot({ path: testInfo.outputPath('maximised-collapsed.png') })
+    await tools.getByRole('button', { name: 'Show timeline' }).click()
+    await expect(timeline).toBeVisible()
+    expect(await video.evaluate((v, original) => v === original, originalVideo)).toBe(true)
+    expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(30)
+    await page.screenshot({ path: testInfo.outputPath('maximised-desktop.png') })
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(page.getByRole('button', { name: 'Exit cinema mode' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await expect(page.locator('.sidebar, .topbar').filter({ visible: true })).toHaveCount(0)
-    await page.screenshot({ path: testInfo.outputPath('cinema-mobile.png'), fullPage: true })
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('button', { name: 'Enter cinema mode' })).toBeFocused()
-    await expect(page.locator('.video-bar, .watch-footer').first()).toBeVisible()
-    await page.getByRole('button', { name: 'Enter cinema mode' }).click()
-    await page.getByRole('button', { name: 'Exit cinema mode' }).click()
-    await expect(page.locator('.video-bar, .watch-footer').first()).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('maximised-mobile.png'), fullPage: true })
   })
 }
 
@@ -1393,7 +1423,6 @@ test('running notes autosave privately, survive reload, and publish the polished
   expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await notes.getByRole('button', { name: 'Timeline', exact: true }).click()
   await seekVideo(page, 'Ranked mid review', 30)
-  await page.getByRole('button', { name: 'Enter cinema mode' }).click()
   await page.getByRole('button', { name: 'Add notes', exact: true }).click()
   await expect(notes).toBeVisible()
   await expect(page.locator('.topbar')).toBeHidden()
@@ -1401,8 +1430,6 @@ test('running notes autosave privately, survive reload, and publish the polished
   await expect(notes.getByLabel('Running notes')).toHaveValue(/0:30 — /)
   await expect(notes.getByText('Private draft saved', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('running-notes-cinema.png') })
-  await notes.getByRole('button', { name: 'Exit cinema mode' }).click()
-  await expect(page.locator('.video-bar')).toBeVisible()
   await guestContext.close()
 })
 

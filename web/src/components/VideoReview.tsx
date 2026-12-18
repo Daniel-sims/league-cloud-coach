@@ -25,8 +25,6 @@ import {
   LoaderCircle,
   MessageSquare,
   MessageSquarePlus,
-  Maximize2,
-  Minimize2,
   Pencil,
   PanelRightClose,
   PanelRightOpen,
@@ -161,7 +159,10 @@ export function VideoReview({
   renderPlayer,
   syncRequest = 0,
   onSyncState,
+  onShare,
 }: {
+  /** The owner's Share video action, offered in the settings menu. */
+  onShare?: () => void
   repository: ReviewRepository
   league?: LeagueRepository
   recordedOn?: string | null
@@ -172,35 +173,15 @@ export function VideoReview({
   onSyncState?(synced: boolean | null): void
   renderPlayer(onController: (controller: PlayerController | null) => void): ReactNode
 }) {
-  const [cinema, setCinema] = useState(false)
   const [eventMenu, setEventMenu] = useState<(EventMenuTarget & { entry: TimelineEntry }) | null>(
     null,
   )
   const [openMenu, setOpenMenu] = useState<'settings' | 'filter' | null>(null)
   const [objectivesOpen, setObjectivesOpen] = useState(false)
-  const cinemaButton = useRef<HTMLButtonElement>(null)
+  // The review always fills the window (video and timeline, no page chrome).
   useLayoutEffect(() => {
-    if (!cinema) return
-    const previousScroll = window.scrollY
     window.scrollTo(0, 0)
-    return () => window.scrollTo(0, previousScroll)
-  }, [cinema])
-  useEffect(() => {
-    if (!cinema) return
-    const exit = (event: KeyboardEvent) => {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        openMenu ||
-        document.querySelector('dialog[open]')
-      )
-        return
-      setCinema(false)
-      cinemaButton.current?.focus()
-    }
-    window.addEventListener('keydown', exit)
-    return () => window.removeEventListener('keydown', exit)
-  }, [cinema, openMenu])
+  }, [])
   useEffect(() => {
     if (!openMenu) return
     const dismiss = (event: PointerEvent) => {
@@ -297,7 +278,7 @@ export function VideoReview({
     handle.classList.add('dragging')
     let width = panelWidth
     const move = (e: PointerEvent) => {
-      width = right - e.clientX - (cinema ? 0 : 8)
+      width = right - e.clientX
       resizeTo(width)
     }
     const end = () => {
@@ -334,9 +315,7 @@ export function VideoReview({
       const layout = box.querySelector<HTMLElement>('.review-layout')
       if (userSized.current || !layout || layout.classList.contains('timeline-collapsed')) return
       // The same height the video column gets in CSS, less our control bar.
-      const height = cinema
-        ? window.innerHeight - Math.max(0, chrome)
-        : window.innerHeight - top - Math.max(0, chrome) - 24
+      const height = window.innerHeight - Math.max(0, chrome)
       const ideal = layout.clientWidth - 16 - height * aspect
       const fit = Math.round(Math.min(defaultPanel, Math.max(comfortPanel, ideal)))
       // Next frame, so resizing doesn't re-enter the observer that called us.
@@ -361,7 +340,7 @@ export function VideoReview({
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [cinema])
+  }, [])
 
   const lastLoaded = useRef('')
   useEffect(() => {
@@ -857,23 +836,6 @@ export function VideoReview({
     )
   const needsSetup = owner && (!review || !anchor)
   const closeSettings = () => setOpenMenu(null)
-  const cinemaToggle = (
-    <button
-      ref={cinemaButton}
-      type="button"
-      className="icon-button"
-      aria-label={cinema ? 'Exit cinema mode' : 'Enter cinema mode'}
-      aria-pressed={cinema}
-      title={cinema ? 'Exit cinema mode (Escape)' : 'Cinema mode'}
-      onClick={() => {
-        closeSettings()
-        if (!cinema) showPanel(true)
-        setCinema(!cinema)
-      }}
-    >
-      {cinema ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-    </button>
-  )
   const videoSettings = data && (
     <div className="review-filter review-menu">
       <button
@@ -888,6 +850,24 @@ export function VideoReview({
       </button>
       {openMenu === 'settings' && (
         <div className="review-filter-menu review-settings-menu review-menu-panel">
+          {onShare && (
+            <div className="review-detail-setting">
+              <small>Sharing</small>
+              <div>
+                <button
+                  type="button"
+                  className="button secondary button-small"
+                  onClick={() => {
+                    closeSettings()
+                    onShare()
+                  }}
+                >
+                  <Link2 size={14} />
+                  Share video
+                </button>
+              </div>
+            </div>
+          )}
           {repository.objectives && (
             <div className="review-detail-setting">
               <small>Coaching</small>
@@ -947,7 +927,7 @@ export function VideoReview({
     </div>
   )
   return (
-    <div className={`review-container ${cinema ? 'cinema-mode' : ''}`} ref={container}>
+    <div className="review-container cinema-mode" ref={container}>
       {notebook && <CompleteReview notebook={notebook} objectives={repository.objectives} />}
       {objectivesOpen && repository.objectives && (
         <ObjectivesDialog
@@ -993,11 +973,6 @@ export function VideoReview({
               timeLabel={commentTime}
               markers={markers}
               gold={goldLead}
-              expanded={cinema}
-              onExpand={() => {
-                if (!cinema) showPanel(true)
-                setCinema(!cinema)
-              }}
               actions={
                 <>
                   {review && (
@@ -1067,8 +1042,6 @@ export function VideoReview({
         </div>
         {!panelOpen ? (
           <div className="review-collapsed-tools">
-            {cinemaToggle}
-            {videoSettings}
             <button
               className="review-rail"
               onClick={() => showPanel(true)}
@@ -1112,7 +1085,6 @@ export function VideoReview({
                           `${commentTime(Math.round(controller.currentTime() * 1000))}${anchor ? '' : ' video'}`
                       : undefined
                   }
-                  cinemaControl={cinemaToggle}
                 />
               )}
               <div className="review-timeline-content" hidden={notebook?.view === 'notes'}>
@@ -1122,7 +1094,6 @@ export function VideoReview({
                   </div>
                   <div className="review-tools">
                     {notebook && <NotebookActions notebook={notebook} />}
-                    {notebook?.view !== 'notes' && cinemaToggle}
                     {videoSettings}
                     {(presentKinds.length > 0 || comments.length > 0 || captures.length > 0) && (
                       <div className="review-filter review-menu">

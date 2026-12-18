@@ -1,14 +1,4 @@
-import {
-  Maximize,
-  Minimize,
-  Pause,
-  Play,
-  Volume2,
-  VolumeX,
-  ZoomIn,
-  ZoomOut,
-  type LucideIcon,
-} from 'lucide-react'
+import { Pause, Play, Volume2, VolumeX, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
 import {
   useEffect,
   useRef,
@@ -117,8 +107,6 @@ export function PlayerBar({
   markers,
   gold,
   actions,
-  expanded,
-  onExpand,
 }: {
   controller: PlayerController | null
   timeLabel(videoMs: number): string
@@ -126,9 +114,6 @@ export function PlayerBar({
   /** Team gold lead per minute frame; colours the track when present. */
   gold?: GoldPoint[]
   actions?: ReactNode
-  /** Video + timeline filling the window (the review's cinema mode). */
-  expanded: boolean
-  onExpand(): void
 }) {
   const [state, setState] = useState<Snapshot>(empty)
   // Where the scrubber is being dragged to, in seconds; the seek happens on
@@ -141,8 +126,6 @@ export function PlayerBar({
   const scrubber = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const pressedAt = useRef<number | null>(null)
-  const latestExpand = useRef(onExpand)
-  latestExpand.current = onExpand
   const ready = Boolean(controller) && state.duration > 0
 
   const maxZoom = Math.max(1, state.duration / minSpan)
@@ -264,19 +247,6 @@ export function PlayerBar({
     else controller.pause?.()
     refresh()
   }
-  useEffect(() => {
-    const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'f' || event.metaKey || event.ctrlKey || event.altKey) return
-      if (event.defaultPrevented) return
-      const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, select, [contenteditable], dialog[open]')) return
-      event.preventDefault()
-      latestExpand.current()
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [])
-
   /** The time under the pointer, in seconds. */
   const secondsAt = (event: PointerEvent) => {
     const box = track.current!.getBoundingClientRect()
@@ -581,17 +551,6 @@ export function PlayerBar({
             </span>
           )}
           {actions}
-          <button
-            className="icon-button"
-            onClick={onExpand}
-            aria-label={expanded ? 'Exit full screen' : 'Full screen'}
-            aria-pressed={expanded}
-            title={
-              expanded ? 'Exit full screen (F or Escape)' : 'Full screen: video and timeline (F)'
-            }
-          >
-            {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
-          </button>
         </div>
       </div>
     </div>

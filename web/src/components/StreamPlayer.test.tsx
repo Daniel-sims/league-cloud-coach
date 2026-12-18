@@ -85,6 +85,35 @@ it('plays an unlimited link straight away with no session or countdown', async (
   expect(streamRequest).toHaveBeenLastCalledWith('renew', expect.anything())
   expect(screen.queryByText(/remaining/)).not.toBeInTheDocument()
 })
+it('plays as soon as the video can, once', async () => {
+  await start()
+  const media = screen.getByLabelText('Private game') as HTMLVideoElement
+  const play = vi.spyOn(media, 'play').mockResolvedValue()
+  fireEvent.canPlay(media)
+  fireEvent.canPlay(media)
+  expect(play).toHaveBeenCalledOnce()
+  expect(media.muted).toBe(false)
+  expect(screen.queryByRole('button', { name: 'Unmute' })).not.toBeInTheDocument()
+})
+it('starts muted with an Unmute button when the browser refuses sound', async () => {
+  await act(async () => {
+    render(<StreamPlayer shareToken={'a'.repeat(64)} unlimited title="Open game" />)
+  })
+  const media = screen.getByLabelText('Open game') as HTMLVideoElement
+  const play = vi
+    .spyOn(media, 'play')
+    .mockImplementation(() =>
+      media.muted ? Promise.resolve() : Promise.reject(new DOMException('', 'NotAllowedError')),
+    )
+  await act(async () => {
+    fireEvent.canPlay(media)
+  })
+  expect(play).toHaveBeenCalledTimes(2)
+  expect(media.muted).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Unmute' }))
+  expect(media.muted).toBe(false)
+  expect(screen.queryByRole('button', { name: 'Unmute' })).not.toBeInTheDocument()
+})
 it('shows loading until media is ready and again when playback buffers', async () => {
   await start()
   const media = screen.getByLabelText('Private game')
