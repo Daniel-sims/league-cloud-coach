@@ -136,6 +136,10 @@ async function mockBackend(context: BrowserContext, state: Fixture) {
       state.shared = true
       result = openToken
     }
+    if (name === 'create_moment_share') {
+      state.shared = true
+      result = openToken
+    }
     if (name === 'revoke_recording_share') state.shared = false
     if (name === 'list_recording_guests')
       result = state.shared
@@ -456,10 +460,8 @@ test('library recovers completed uploads after the upload dialog was closed', as
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('uploaded video uses precise keyboard seek steps without the native default jump', async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
+async function serveSeekableVideo(context: BrowserContext) {
+  await context.addInitScript(() => {
     Object.defineProperty(window, 'MediaSource', { value: undefined, configurable: true })
     Object.defineProperty(window, 'ManagedMediaSource', { value: undefined, configurable: true })
     const original = HTMLMediaElement.prototype.canPlayType
@@ -482,7 +484,7 @@ test('uploaded video uses precise keyboard seek steps without the native default
   wav.writeUInt16LE(8, 34)
   wav.write('data', 36)
   wav.writeUInt32LE(samples, 40)
-  await page.route('https://customer-test.cloudflarestream.com/keyboard-review.wav', (route) => {
+  await context.route('https://customer-test.cloudflarestream.com/keyboard-review.wav', (route) => {
     const range = route
       .request()
       .headers()
@@ -500,6 +502,12 @@ test('uploaded video uses precise keyboard seek steps without the native default
       },
     })
   })
+}
+
+test('uploaded video uses precise keyboard seek steps without the native default jump', async ({
+  page,
+}) => {
+  await serveSeekableVideo(page.context())
   await mockBackend(page.context(), {
     rows: [
       {
@@ -552,6 +560,62 @@ test('uploaded video uses precise keyboard seek steps without the native default
       .toBe(position)
   }
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true)
+})
+
+test('owner right-clicks the video to share a link that opens at that moment', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const state: Fixture = {
+    rows: [
+      {
+        id: recordingId,
+        title: 'Moment review',
+        provider: 'stream',
+        stream_video_id: 'd'.repeat(32),
+        youtube_video_id: null,
+        recorded_on: null,
+        created_at: new Date().toISOString(),
+        has_share: false,
+      },
+    ],
+    member: true,
+    shared: false,
+  }
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await serveSeekableVideo(page.context())
+  await mockBackend(page.context(), state)
+  await setOwnerSession(page.context())
+  await page.goto(`/#/video/${recordingId}`)
+  const video = page.getByLabel('Moment review', { exact: true })
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false)
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.pause()
+    v.currentTime = 50.6
+  })
+  await video.click({ button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Video actions' })
+  // 50 s into the video, with the clock synced 30 s ahead of it.
+  await expect(menu).toContainText('Starts at 1:20')
+  await page.screenshot({ path: testInfo.outputPath('moment-menu.png') })
+  await menu.getByRole('menuitem', { name: 'Share link at current time' }).click()
+  await expect(page.getByText(/Link copied/)).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('moment-copied.png') })
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toMatch(new RegExp(`/#/watch/${openToken}\\?t=50$`))
+  await expect(page.getByText(/Link copied/)).toHaveCount(0, { timeout: 8000 })
+
+  const context = await browser.newContext()
+  await serveSeekableVideo(context)
+  await mockBackend(context, state)
+  const viewer = await context.newPage()
+  await viewer.goto(link)
+  const shared = viewer.getByLabel('Moment review', { exact: true })
+  await expect
+    .poll(() => shared.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThanOrEqual(50)
+  expect(await shared.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(65)
+  await context.close()
 })
 
 test('library drops redundant labels and shows a signed first-frame Stream thumbnail', async ({

@@ -357,6 +357,64 @@ it('groups linked comments under an event and saves new notes at event time, not
   expect(await within(thread).findByText('Move as five.')).toBeInTheDocument()
 })
 
+it('shares a link at the right-clicked moment, offering it to copy when the clipboard refuses', async () => {
+  const time = { seconds: 83.7 }
+  const renderPlayer = (onController: (c: PlayerController | null) => void) => (
+    <div className="player-stage" data-testid="stage">
+      {fake.render(onController)}
+    </div>
+  )
+  const fake = fakePlayer(time)
+  const data: ReviewData = {
+    matchId: null,
+    review: null,
+    syncedAt: null,
+    anchor: { gameTimeSeconds: 0, videoOffsetSeconds: 10 },
+    comments: [],
+  }
+  const share = vi.fn(async (seconds: number) => `https://example.test/#/watch/x?t=${seconds}`)
+  userEvent.setup()
+  vi.spyOn(navigator.clipboard, 'write').mockRejectedValue(new Error('blocked'))
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('blocked'))
+  const view = render(
+    <VideoReview
+      repository={repository('owner', data)}
+      renderPlayer={renderPlayer}
+      onShareMoment={share}
+    />,
+  )
+  await waitFor(() => {
+    fireEvent.contextMenu(screen.getByTestId('stage'))
+    expect(screen.getByRole('menu', { name: 'Video actions' })).toBeInTheDocument()
+  })
+  // The video plays on while the menu is open; the link keeps the moment chosen.
+  time.seconds = 90
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Share link at current time' }))
+  expect(await screen.findByLabelText('Link at current time')).toHaveValue(
+    'https://example.test/#/watch/x?t=83',
+  )
+  view.unmount()
+
+  // Sharing needs a synced clock; viewers keep the browser's own menu.
+  const unsynced = render(
+    <VideoReview
+      repository={repository('owner', { ...data, anchor: null })}
+      renderPlayer={renderPlayer}
+      onShareMoment={share}
+    />,
+  )
+  await waitFor(() => {
+    fireEvent.contextMenu(screen.getByTestId('stage'))
+    expect(screen.getByRole('menuitem', { name: 'Share link at current time' })).toBeDisabled()
+  })
+  unsynced.unmount()
+  render(<VideoReview repository={repository('coach', data)} renderPlayer={renderPlayer} />)
+  await screen.findByRole('region', { name: 'Review timeline' })
+  expect(fireEvent.contextMenu(screen.getByTestId('stage'))).toBe(true)
+  expect(screen.queryByRole('menu')).toBeNull()
+  vi.restoreAllMocks()
+})
+
 it('shows existing key moments on the timeline; the owner edits or removes them, nobody adds new ones', async () => {
   const time = { seconds: 95.4 }
   const player = fakePlayer(time)

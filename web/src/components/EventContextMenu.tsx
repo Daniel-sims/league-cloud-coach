@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { MessageSquarePlus } from 'lucide-react'
 
@@ -9,14 +9,20 @@ export function EventContextMenu({
   label,
   disabled,
   hint,
-  onComment,
+  menuLabel = 'Event actions',
+  action = 'Add comment',
+  icon = <MessageSquarePlus size={14} />,
+  onSelect,
   onClose,
 }: {
   target: EventMenuTarget
   label: string
   disabled: boolean
   hint?: string
-  onComment(): void
+  menuLabel?: string
+  action?: string
+  icon?: ReactNode
+  onSelect(): void
   onClose(): void
 }) {
   const menu = useRef<HTMLDivElement>(null)
@@ -72,7 +78,7 @@ export function EventContextMenu({
       ref={menu}
       className="event-context-menu"
       role="menu"
-      aria-label="Event actions"
+      aria-label={menuLabel}
       tabIndex={-1}
       style={{ left: position.x, top: position.y }}
     >
@@ -87,11 +93,11 @@ export function EventContextMenu({
         }
         onClick={() => {
           onClose()
-          onComment()
+          onSelect()
         }}
       >
-        <MessageSquarePlus size={14} />
-        Add comment
+        {icon}
+        {action}
       </button>
     </div>,
     document.body,

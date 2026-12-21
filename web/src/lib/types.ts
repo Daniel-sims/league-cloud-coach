@@ -76,5 +76,7 @@ export interface LibraryRepository {
   /** Stream recordings delete the Cloudflare video too; `kept` means another library still uses it. */
   remove(record: Pick<Recording, 'id' | 'provider'>): Promise<{ kept: boolean }>
   share(id: string): Promise<string>
+  /** An extra link for anyone that leaves existing links working. */
+  shareMoment?(id: string): Promise<string>
   revoke(id: string): Promise<void>
 }

@@ -2,6 +2,16 @@
 
 Last reviewed: 21 December 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
 
+## Share link at current time
+
+Right-clicking the video on the owner's review page offers **Share link at
+current time**: it copies a new unlimited link for anyone ending in `?t=<seconds>`,
+and the watch page opens there (Stream and YouTube). Existing tokens are only
+hashes and can't be shown again, so migration `202612210002` adds
+`create_moment_share`, which inserts an extra `recording_shares` row
+(`moment = true`) without revoking others. Stop sharing, or replacing the link
+for anyone, revokes them all. Needs a synced clock, like other sharing.
+
 ## Fewer, cheaper requests and renders
 
 Migration `202612210001`, the `riot` and `stream` functions, and the frontend.

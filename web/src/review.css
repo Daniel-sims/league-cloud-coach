@@ -1820,6 +1820,30 @@ body:has(.cinema-mode) .watch-main {
   opacity: 0.5;
 }
 
+/* Confirms "Share link at current time" over the top of the video. */
+.moment-link {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 8px 24px #00000029;
+}
+.moment-link input {
+  width: min(420px, 60vw);
+}
+
 /* Marking or editing a key moment: a note field under the panel header. */
 .moment-form {
   border-bottom: 1px solid var(--line);

@@ -356,8 +356,12 @@ export function App({ authError = null }: { authError?: string | null }) {
       setSigningOut(false)
     }
   }
-  const watchToken = route.startsWith('/watch/') ? route.slice('/watch/'.length) : null
-  if (watchToken !== null) return <Watch key={watchToken} token={watchToken} />
+  if (route.startsWith('/watch/')) {
+    // A moment link carries where to start: /watch/<token>?t=<seconds>.
+    const [token, query] = route.slice('/watch/'.length).split('?')
+    const t = new URLSearchParams(query).get('t') ?? ''
+    return <Watch key={route} token={token} startAt={/^\d{1,6}$/.test(t) ? Number(t) : 0} />
+  }
 
   const userName =
     session?.user.user_metadata?.full_name || session?.user.email?.split('@')[0] || 'Your account'
@@ -1683,7 +1687,7 @@ function ShareDialog({
                         ? 'Anyone with this link can watch: as many people as you like, with no time limit, until you stop sharing it.'
                         : 'Create a watch page that anyone with the link can open.'}
                       {active &&
-                        ' This video already has one. Replacing it turns off the old link for everyone.'}
+                        ' This video is already shared. Creating a new link turns off the old one, and any links to a moment, for everyone.'}
                     </p>
                     <button className="button share-primary" onClick={create} disabled={busy}>
                       {busy ? <LoaderCircle className="spin" size={16} /> : <Link2 size={16} />}
@@ -2091,6 +2095,14 @@ function OwnVideo({
                   setSyncRequest((n) => n + 1)
                 }
               }}
+              onShareMoment={
+                repository.shareMoment &&
+                (async (seconds) => {
+                  const token = await repository.shareMoment!(record.id)
+                  setRecord((r) => r && { ...r, has_share: true })
+                  return appURL(`/watch/${token}?t=${seconds}`)
+                })
+              }
               renderPlayer={(onController) =>
                 record.provider === 'stream' ? (
                   <StreamPlayer
@@ -2143,7 +2155,7 @@ function Unavailable() {
     </div>
   )
 }
-function Watch({ token }: { token: string }) {
+function Watch({ token, startAt }: { token: string; startAt: number }) {
   const [video, setVideo] = useState<WatchVideo | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -2223,6 +2235,7 @@ function Watch({ token }: { token: string }) {
                     key={token}
                     shareToken={token}
                     unlimited={Boolean(video.unlimited)}
+                    startAt={startAt}
                     title={video.title}
                     onController={onController}
                     showSeekControls={false}
@@ -2231,6 +2244,7 @@ function Watch({ token }: { token: string }) {
                 ) : (
                   <Player
                     videoId={video.youtube_video_id!}
+                    startAt={startAt}
                     title={video.title}
                     onController={onController}
                     showSeekControls={false}

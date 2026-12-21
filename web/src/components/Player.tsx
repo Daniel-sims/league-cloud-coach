@@ -63,12 +63,15 @@ function loadAPI(): Promise<YouTubeAPI> {
 export function Player({
   videoId,
   title,
+  startAt = 0,
   onController,
   showSeekControls = true,
   nativeControls = true,
 }: {
   videoId: string
   title: string
+  /** Whole seconds into the video to open at. */
+  startAt?: number
   onController?: (controller: PlayerController | null) => void
   showSeekControls?: boolean
   /** Off when the review page supplies its own control bar. */
@@ -130,6 +133,7 @@ export function Player({
           playerVars: {
             playsinline: 1,
             rel: 0,
+            ...(startAt > 0 ? { start: startAt } : {}),
             origin: window.location.origin,
             // Our bar drives playback; YouTube's own keys would fight ours.
             ...(nativeControls ? {} : { controls: 0, disablekb: 1 }),
@@ -194,7 +198,7 @@ export function Player({
       player?.destroy()
       instance.current = null
     }
-  }, [videoId, title, attempt, nativeControls])
+  }, [videoId, title, attempt, nativeControls, startAt])
   return (
     <div className="player-wrap">
       <div className="player-stage">

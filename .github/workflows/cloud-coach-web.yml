@@ -74,6 +74,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f ../supabase/tests/companion-security.sql
           psql -v ON_ERROR_STOP=1 -f ../supabase/tests/capture-security.sql
           psql -v ON_ERROR_STOP=1 -f ../supabase/tests/guest-links-security.sql
+          psql -v ON_ERROR_STOP=1 -f ../supabase/tests/moment-links-security.sql
           psql -v ON_ERROR_STOP=1 -f ../supabase/tests/blocks-security.sql
           psql -v ON_ERROR_STOP=1 -f ../supabase/tests/learning-objectives-security.sql
           psql -v ON_ERROR_STOP=1 -f ../supabase/tests/final-items.sql

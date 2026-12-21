@@ -18,6 +18,7 @@ export function StreamPlayer({
   recordingId,
   shareToken,
   unlimited = false,
+  startAt = 0,
   onController,
   showSeekControls = true,
   nativeControls = true,
@@ -27,6 +28,8 @@ export function StreamPlayer({
   shareToken?: string
   /** The link for anyone: nothing is claimed, so the video loads straight away. */
   unlimited?: boolean
+  /** Seconds into the video to open at. */
+  startAt?: number
   onController?: (controller: PlayerController | null) => void
   showSeekControls?: boolean
   /** Off when the review page supplies its own control bar. */
@@ -242,6 +245,8 @@ export function StreamPlayer({
               maxBufferSize: 80 * 1000 * 1000,
               backBufferLength: 60,
               startFragPrefetch: true,
+              // Load the shared moment first rather than the opening segments.
+              ...(startAt > 0 ? { startPosition: startAt } : {}),
               xhrSetup: signedXhrSetup(playlists, fetchPlaylist),
             })
             hls.on(Hls.Events.ERROR, (_event, data) => {
@@ -251,6 +256,12 @@ export function StreamPlayer({
             hls.loadSource(next.url)
             hls.attachMedia(media)
           } else if (media.canPlayType('application/vnd.apple.mpegurl')) {
+            if (startAt > 0) {
+              restorePosition = () => {
+                media.currentTime = startAt
+              }
+              media.addEventListener('loadedmetadata', restorePosition, { once: true })
+            }
             media.src = next.url
           } else
             stop(
@@ -333,7 +344,7 @@ export function StreamPlayer({
       media.removeAttribute('src')
       media.load()
     }
-  }, [started, attempt, recordingId, shareToken, unlimited])
+  }, [started, attempt, recordingId, shareToken, unlimited, startAt])
   return (
     <div className="player-wrap">
       {!started ? (

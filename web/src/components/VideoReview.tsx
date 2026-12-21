@@ -36,6 +36,7 @@ import {
   Swords,
   Trash2,
   Users,
+  X,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
@@ -56,6 +57,7 @@ import { ReviewBoard } from './ReviewBoard'
 import type { PlayerController } from '../lib/player'
 import { createPlayhead, usePlayhead, type Playhead } from '../lib/playhead'
 import { useStable } from '../lib/use-stable'
+import { copyWhenReady } from '../lib/clipboard'
 import {
   buildTimeline,
   simpleEntries,
@@ -153,6 +155,36 @@ function loadHidden(): Set<string> {
   return new Set<string>()
 }
 
+type MomentLink =
+  | { state: 'creating' }
+  | { state: 'copied'; time: string }
+  | { state: 'manual'; url: string }
+  | { state: 'error'; message: string }
+
+function MomentLinkNotice({ link, onClose }: { link: MomentLink; onClose(): void }) {
+  return (
+    <div className="moment-link" role={link.state === 'error' ? 'alert' : 'status'}>
+      {link.state === 'creating' && 'Creating link…'}
+      {link.state === 'copied' && `Link copied. It starts at ${link.time} for anyone who opens it.`}
+      {link.state === 'error' && link.message}
+      {link.state === 'manual' && (
+        <input
+          aria-label="Link at current time"
+          readOnly
+          autoFocus
+          value={link.url}
+          onFocus={(event) => event.target.select()}
+        />
+      )}
+      {(link.state === 'manual' || link.state === 'error') && (
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function VideoReview({
   repository,
   league,
@@ -162,9 +194,12 @@ export function VideoReview({
   syncRequest = 0,
   onSyncState,
   onShare,
+  onShareMoment,
 }: {
   /** The owner's Share video action, offered in the settings menu. */
   onShare?: () => void
+  /** Creates a link for anyone that opens this many seconds in. */
+  onShareMoment?: (seconds: number) => Promise<string>
   repository: ReviewRepository
   league?: LeagueRepository
   recordedOn?: string | null
@@ -178,6 +213,29 @@ export function VideoReview({
   const [eventMenu, setEventMenu] = useState<(EventMenuTarget & { entry: TimelineEntry }) | null>(
     null,
   )
+  const [momentMenu, setMomentMenu] = useState<(EventMenuTarget & { seconds: number }) | null>(null)
+  const closeMomentMenu = useCallback(() => setMomentMenu(null), [])
+  const [momentLink, setMomentLink] = useState<MomentLink | null>(null)
+  useEffect(() => {
+    if (momentLink?.state !== 'copied') return
+    const timer = window.setTimeout(() => setMomentLink(null), 4000)
+    return () => clearTimeout(timer)
+  }, [momentLink])
+  async function shareMoment(seconds: number) {
+    if (!onShareMoment) return
+    const time = commentTime(seconds * 1000)
+    setMomentLink({ state: 'creating' })
+    try {
+      const link = onShareMoment(seconds)
+      const copied = await copyWhenReady(link)
+      setMomentLink(copied ? { state: 'copied', time } : { state: 'manual', url: await link })
+    } catch (reason) {
+      setMomentLink({
+        state: 'error',
+        message: reason instanceof Error ? reason.message : 'Could not create the link.',
+      })
+    }
+  }
   const [openMenu, setOpenMenu] = useState<'settings' | 'filter' | null>(null)
   const [objectivesOpen, setObjectivesOpen] = useState(false)
   // The review always fills the window (video and timeline, no page chrome).
@@ -975,7 +1033,24 @@ export function VideoReview({
             editing !== null || composing !== null ? 'Finish your current comment first' : undefined
           }
           onClose={() => setEventMenu(null)}
-          onComment={() => commentOnEvent(eventMenu.entry)}
+          onSelect={() => commentOnEvent(eventMenu.entry)}
+        />
+      )}
+      {momentMenu && (
+        <EventContextMenu
+          target={momentMenu}
+          menuLabel="Video actions"
+          label={
+            anchor
+              ? `Starts at ${commentTime(momentMenu.seconds * 1000)}`
+              : 'Sync the game clock before sharing'
+          }
+          disabled={!anchor || momentLink?.state === 'creating'}
+          hint={anchor ? 'Creating your last link…' : 'Sync the game clock before sharing'}
+          action="Share link at current time"
+          icon={<Link2 size={14} />}
+          onClose={closeMomentMenu}
+          onSelect={() => void shareMoment(momentMenu.seconds)}
         />
       )}
 
@@ -984,8 +1059,26 @@ export function VideoReview({
         style={{ '--panel-width': `${panelWidth}px` } as CSSProperties}
       >
         <div className="review-video">
-          <div className="review-player">
+          <div
+            className="review-player"
+            onContextMenu={(event) => {
+              if (!onShareMoment || !controller || !data) return
+              if (!(event.target instanceof Element) || !event.target.closest('.player-stage'))
+                return
+              event.preventDefault()
+              setOpenMenu(null)
+              setMomentMenu({
+                x: event.clientX,
+                y: event.clientY,
+                origin: null,
+                seconds: Math.max(0, Math.floor(controller.currentTime())),
+              })
+            }}
+          >
             {renderPlayer(setController)}
+            {momentLink && (
+              <MomentLinkNotice link={momentLink} onClose={() => setMomentLink(null)} />
+            )}
             {boardOpen && review && anchor && (
               <AtPlayhead playhead={playhead}>
                 {(ms) =>

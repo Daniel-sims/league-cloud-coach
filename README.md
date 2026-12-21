@@ -227,6 +227,8 @@ Cloudflare temporarily reserves the selected maximum duration from your availabl
 
 The **Link for anyone** is different: it claims nothing and has no session deadline or start window, so any number of browsers can watch at once until the owner stops or replaces it (each still receives five-minute playback leases). Anyone the link is forwarded to can watch, and there is no viewing cap.
 
+Right-click the video on your own review page and choose **Share link at current time** to copy a link for anyone that opens at that moment (`/#/watch/<token>?t=<seconds>`). Each one is an extra link, so links you already sent keep working. **Stop sharing** or replacing the link for anyone ends them all.
+
 The database stores only hashes of share and viewer-session capabilities. The viewer secret is kept in per-tab session storage. Reloads reuse it and cannot extend the two-hour deadline; closing/losing that tab may require the owner to issue a replacement. Duplicating a tab may copy browser session storage; this is a session claim, not a guarantee of one physical viewer or a hard spending cap. Anyone obtaining both capabilities or a still-valid playback URL can reuse them during their validity.
 
 Playback tokens last at most five minutes and never extend beyond the session deadline. The player renews about one minute before expiry, fetches the renewed playlists and sends later requests to the freshly signed URLs without reloading, so buffered video and playback continue untouched. If the renewed playlists don't line up, it falls back to reloading the source at the same position and pause state. A final lease that reaches the session deadline is not renewed again. Transient failures retry until the current token expires, then unload media. Revocation/replacement stops new tokens; previously issued tokens can remain valid for up to five minutes and already buffered/captured media cannot be recalled. There is no cumulative watch-minute budget or billing cap.
@@ -346,6 +348,7 @@ psql -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap-local.sql
 for migration in supabase/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -f "$migration"; done
 psql -v ON_ERROR_STOP=1 -f supabase/tests/security.sql
 psql -v ON_ERROR_STOP=1 -f supabase/tests/stream-security.sql
+psql -v ON_ERROR_STOP=1 -f supabase/tests/moment-links-security.sql
 psql -v ON_ERROR_STOP=1 -f supabase/tests/review-security.sql
 psql -v ON_ERROR_STOP=1 -f supabase/tests/event-comment-security.sql
 psql -v ON_ERROR_STOP=1 -f supabase/tests/review-notes-security.sql

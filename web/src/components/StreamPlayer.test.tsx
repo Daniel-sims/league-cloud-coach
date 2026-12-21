@@ -85,6 +85,13 @@ it('plays an unlimited link straight away with no session or countdown', async (
   expect(streamRequest).toHaveBeenLastCalledWith('renew', expect.anything())
   expect(screen.queryByText(/remaining/)).not.toBeInTheDocument()
 })
+it('opens a moment link at its time', async () => {
+  configs.length = 0
+  await act(async () => {
+    render(<StreamPlayer shareToken={'a'.repeat(64)} unlimited startAt={95} title="Open game" />)
+  })
+  expect(configs[0].startPosition).toBe(95)
+})
 it('plays as soon as the video can, once', async () => {
   await start()
   const media = screen.getByLabelText('Private game') as HTMLVideoElement

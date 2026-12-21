@@ -53,6 +53,7 @@ export const cloudRepository: LibraryRepository = {
       ? streamRequest<{ kept: boolean }>('delete', { recordingId: record.id })
       : rpc('remove_recording', { p_id: record.id }).then(() => ({ kept: false })),
   share: (id) => rpc<string>('create_recording_share', { p_id: id }),
+  shareMoment: (id) => rpc<string>('create_moment_share', { p_id: id }),
   revoke: (id) => rpc('revoke_recording_share', { p_id: id }),
   guests: {
     list: (id) => rpc<Guest[]>('list_recording_guests', { p_id: id }),
