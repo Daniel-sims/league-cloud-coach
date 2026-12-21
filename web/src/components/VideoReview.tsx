@@ -54,6 +54,8 @@ import { CaptureRow, CommentRow, EventRow, MomentRow, patchOf } from './Timeline
 import { PlayerBar, type BarMarker, type GoldPoint } from './PlayerBar'
 import { ReviewBoard } from './ReviewBoard'
 import type { PlayerController } from '../lib/player'
+import { createPlayhead, usePlayhead, type Playhead } from '../lib/playhead'
+import { useStable } from '../lib/use-stable'
 import {
   buildTimeline,
   simpleEntries,
@@ -209,7 +211,9 @@ export function VideoReview({
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
-  const [playheadMs, setPlayheadMs] = useState<number | null>(null)
+  // Not state: a tick re-renders only what reads the playhead, not every row.
+  const [playhead] = useState(createPlayhead)
+  const hasPlayhead = usePlayhead(playhead, (ms) => ms !== null)
   const [durationMs, setDurationMs] = useState<number | null>(null)
   const [composing, setComposing] = useState<number | null>(null)
   const [commentEvent, setCommentEvent] = useState<CommentEvent | null>(null)
@@ -378,19 +382,19 @@ export function VideoReview({
 
   useEffect(() => {
     if (!controller) {
-      setPlayheadMs(null)
+      playhead.set(null)
       return
     }
     const tick = () => {
       const time = controller.currentTime()
       const duration = controller.duration()
-      if (Number.isFinite(time)) setPlayheadMs(Math.round(time * 4) * 250)
+      if (Number.isFinite(time)) playhead.set(Math.round(time * 4) * 250)
       if (Number.isFinite(duration) && duration > 0) setDurationMs(Math.round(duration * 1000))
     }
     tick()
     const timer = window.setInterval(tick, 250)
     return () => clearInterval(timer)
-  }, [controller])
+  }, [controller, playhead])
 
   const review = data?.review ?? null
   const anchor = data?.anchor ?? null
@@ -544,20 +548,23 @@ export function VideoReview({
   // playhead on the previous row. Keep the row that was clicked marked as current
   // until play reaches it (or the viewer seeks somewhere else).
   const [pin, setPin] = useState<{ ms: number; lead: number } | null>(null)
-  const currentId = useMemo(() => {
-    if (playheadMs === null) return null
-    const pinned = pin
-      ? items.find((i) => i.type === 'event' && i.entry.gameTimeMs === pin.ms)
-      : undefined
-    if (
-      pin &&
-      pinned &&
-      playheadMs >= pinned.sortMs - pin.lead - 1500 &&
-      playheadMs <= pinned.sortMs
-    )
+  const pinned = useMemo(
+    () =>
+      pin ? items.find((i) => i.type === 'event' && i.entry.gameTimeMs === pin.ms) : undefined,
+    [items, pin],
+  )
+  const currentId = usePlayhead(playhead, (ms) => {
+    if (ms === null) return null
+    if (pin && pinned && ms >= pinned.sortMs - pin.lead - 1500 && ms <= pinned.sortMs)
       return pinned.id
-    return items.filter((i) => i.sortMs <= playheadMs).at(-1)?.id ?? null
-  }, [items, playheadMs, pin])
+    // `items` is in time order.
+    let id: string | null = null
+    for (const item of items) {
+      if (item.sortMs > ms) break
+      id = item.id
+    }
+    return id
+  })
 
   useEffect(() => {
     if (!follow || !currentId || !list.current || editing) return
@@ -788,6 +795,35 @@ export function VideoReview({
       onSave={saveComment}
     />
   )
+  // Stable handlers, so a memoised row re-renders only when its own data changes.
+  const seekEntry = useStable((entry: TimelineEntry) =>
+    seekGame(entry.gameTimeMs, seekLeadMs(entry.kind)),
+  )
+  const seekTime = useStable((ms: number, kind?: Parameters<typeof seekLeadMs>[0]) =>
+    seekGame(ms, seekLeadMs(kind)),
+  )
+  const openEntryMenu = useStable((entry: TimelineEntry, target: EventMenuTarget) => {
+    setOpenMenu(null)
+    setFollow(false)
+    if (list.current) list.current.scrollTo?.({ top: list.current.scrollTop, behavior: 'instant' })
+    setEventMenu({ ...target, entry })
+  })
+  const seekVideo = useStable(({ videoMs }: { videoMs: number }) =>
+    controller?.seekTo(Math.max(0, videoMs) / 1000),
+  )
+  const editComment = useStable((comment: ReviewComment) => {
+    cancelComment()
+    setEditing(comment.id)
+  })
+  const deleteComment = useStable(
+    (comment: ReviewComment) => void act(() => repository.deleteComment(comment.id)),
+  )
+  const editMoment = useStable((moment: KeyMoment) =>
+    setMomentDraft({ id: moment.id, note: moment.note }),
+  )
+  const deleteMoment = useStable(
+    (moment: KeyMoment) => void act(() => repository.deleteMoment!(moment.id)),
+  )
   const renderComment = (comment: ReviewComment, nested = false) =>
     editing === comment.id ? (
       <li
@@ -818,20 +854,9 @@ export function VideoReview({
         videoClock={!anchor}
         current={comment.id === currentId}
         viewer={repository.role}
-        onSeek={() => controller?.seekTo(Math.max(0, comment.videoMs) / 1000)}
-        onEdit={
-          comment.mine
-            ? () => {
-                cancelComment()
-                setEditing(comment.id)
-              }
-            : undefined
-        }
-        onDelete={
-          comment.mine || owner
-            ? () => void act(() => repository.deleteComment(comment.id))
-            : undefined
-        }
+        onSeek={seekVideo}
+        onEdit={comment.mine ? editComment : undefined}
+        onDelete={comment.mine || owner ? deleteComment : undefined}
       />
     )
   const needsSetup = owner && (!review || !anchor)
@@ -961,12 +986,18 @@ export function VideoReview({
         <div className="review-video">
           <div className="review-player">
             {renderPlayer(setController)}
-            {boardOpen && review && anchor && playheadMs !== null && (
-              <ReviewBoard
-                review={review}
-                gameMs={gameTimeMs(anchor, playheadMs)}
-                onClose={() => setBoardOpen(false)}
-              />
+            {boardOpen && review && anchor && (
+              <AtPlayhead playhead={playhead}>
+                {(ms) =>
+                  ms !== null && (
+                    <ReviewBoard
+                      review={review}
+                      gameMs={gameTimeMs(anchor, ms)}
+                      onClose={() => setBoardOpen(false)}
+                    />
+                  )
+                }
+              </AtPlayhead>
             )}
             <PlayerBar
               controller={controller}
@@ -1180,7 +1211,7 @@ export function VideoReview({
                   <SyncClockPanel
                     key={syncing}
                     initialSeconds={syncing}
-                    liveSeconds={(playheadMs ?? syncing * 1000) / 1000}
+                    playhead={playhead}
                     readSeconds={() => controller.currentTime()}
                     anchor={anchor}
                     target={pendingSeek?.ms}
@@ -1241,14 +1272,14 @@ export function VideoReview({
                       className="review-list"
                       ref={list}
                       // The reader taking over the list stops it following the playhead.
-                      onWheel={() => playheadMs !== null && setFollow(false)}
-                      onTouchMove={() => playheadMs !== null && setFollow(false)}
+                      onWheel={() => hasPlayhead && setFollow(false)}
+                      onTouchMove={() => hasPlayhead && setFollow(false)}
                       onKeyDown={(event) => {
                         if (
                           ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(
                             event.key,
                           ) &&
-                          playheadMs !== null
+                          hasPlayhead
                         )
                           setFollow(false)
                       }}
@@ -1263,20 +1294,9 @@ export function VideoReview({
                             seekable={seekable(item.entry.gameTimeMs)}
                             dim={Boolean(coverage) && !seekable(item.entry.gameTimeMs)}
                             compact={simple}
-                            onOpenMenu={(target) => {
-                              setOpenMenu(null)
-                              setFollow(false)
-                              if (list.current)
-                                list.current.scrollTo?.({
-                                  top: list.current.scrollTop,
-                                  behavior: 'instant',
-                                })
-                              setEventMenu({ ...target, entry: item.entry })
-                            }}
-                            onSeek={() =>
-                              seekGame(item.entry.gameTimeMs, seekLeadMs(item.entry.kind))
-                            }
-                            onSeekTime={(ms, kind) => seekGame(ms, seekLeadMs(kind))}
+                            onOpenMenu={openEntryMenu}
+                            onSeek={seekEntry}
+                            onSeekTime={seekTime}
                           >
                             {((eventComments.get(item.id)?.length ?? 0) > 0 ||
                               commentEvent?.id === item.id) && (
@@ -1296,25 +1316,13 @@ export function VideoReview({
                         ) : item.type === 'moment' ? (
                           <MomentRow
                             key={item.id}
-                            id={item.id}
-                            note={item.moment.note}
+                            moment={item.moment}
                             timeLabel={commentTime(item.moment.videoMs)}
                             videoClock={!anchor}
                             current={item.id === currentId}
-                            onSeek={() =>
-                              controller?.seekTo(Math.max(0, item.moment.videoMs) / 1000)
-                            }
-                            onEdit={
-                              canMoment
-                                ? () =>
-                                    setMomentDraft({ id: item.moment.id, note: item.moment.note })
-                                : undefined
-                            }
-                            onDelete={
-                              canMoment
-                                ? () => void act(() => repository.deleteMoment!(item.moment.id))
-                                : undefined
-                            }
+                            onSeek={seekVideo}
+                            onEdit={canMoment ? editMoment : undefined}
+                            onDelete={canMoment ? deleteMoment : undefined}
                           />
                         ) : item.type === 'capture' ? (
                           <CaptureRow
@@ -1324,14 +1332,14 @@ export function VideoReview({
                             timeLabel={commentTime(item.capture.videoMs)}
                             videoClock={!anchor}
                             current={item.id === currentId}
-                            onOpen={() => setViewingCapture(item.capture)}
+                            onOpen={setViewingCapture}
                           />
                         ) : (
                           renderComment(item.comment)
                         ),
                       )}
                     </ol>
-                    {!follow && playheadMs !== null && (
+                    {!follow && hasPlayhead && (
                       <button
                         className="button secondary button-small review-follow"
                         onClick={() => setFollow(true)}
@@ -1395,6 +1403,17 @@ export function VideoReview({
       )}
     </div>
   )
+}
+
+/** Renders from the live playhead without re-rendering whatever contains it. */
+function AtPlayhead({
+  playhead,
+  children,
+}: {
+  playhead: Playhead
+  children(ms: number | null): ReactNode
+}) {
+  return children(usePlayhead(playhead, (ms) => ms))
 }
 
 /// The student flags places the coach should look at; everyone can jump to them.
@@ -1623,7 +1642,7 @@ function Composer({
 /// may pause or step the video while typing. The position is read on save.
 function SyncClockPanel({
   initialSeconds,
-  liveSeconds,
+  playhead,
   readSeconds,
   anchor,
   target,
@@ -1631,13 +1650,14 @@ function SyncClockPanel({
   onSave,
 }: {
   initialSeconds: number
-  liveSeconds: number
+  playhead: Playhead
   readSeconds(): number
   anchor: ClockAnchor | null
   target?: number | null
   onClose(): void
   onSave(anchor: ClockAnchor | null): Promise<boolean>
 }) {
+  const liveSeconds = usePlayhead(playhead, (ms) => (ms ?? initialSeconds * 1000) / 1000)
   const mappedAt = (seconds: number) =>
     anchor ? anchor.gameTimeSeconds + (seconds - anchor.videoOffsetSeconds) : null
   const [text, setText] = useState(() => {

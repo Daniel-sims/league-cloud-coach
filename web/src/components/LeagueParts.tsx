@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { ItemBuild, Loadout } from './Loadout'
 import {
@@ -95,11 +95,16 @@ export function SeasonChampions({
       : splits.includes(Number(split))
         ? Number(split)
         : (splits.at(-1) ?? null)
-  const list = championGroups(
-    games.filter(
-      (g) =>
-        seasonOf(g) === selectedYear && (selectedSplit === null || splitOf(g) === selectedSplit),
-    ),
+  const list = useMemo(
+    () =>
+      championGroups(
+        games.filter(
+          (g) =>
+            seasonOf(g) === selectedYear &&
+            (selectedSplit === null || splitOf(g) === selectedSplit),
+        ),
+      ),
+    [games, selectedYear, selectedSplit],
   )
   return (
     <section className="league-card league-rail-champions">

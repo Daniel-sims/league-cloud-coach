@@ -29,7 +29,7 @@ export interface LeagueRepository {
     id: string,
     start: number,
     window?: { startTime: number; endTime: number },
-  ): Promise<{ nextStart: number; hasMore: boolean }>
+  ): Promise<{ nextStart: number; hasMore: boolean; saved?: number }>
   syncTimelines(
     id: string,
     window?: { startTime: number; endTime: number },

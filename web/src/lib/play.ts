@@ -112,7 +112,7 @@ export interface PlayGame {
   id: string
   startedAt: string
   /** The live game seen while playing, to pick the right match afterwards. */
-  live?: { championId: number; gameStartTime: number }
+  live?: { championId: number; gameStartTime: number; profileId?: string }
   finishedAt?: string
   reflectedAt?: string
   match?: GameSnapshot

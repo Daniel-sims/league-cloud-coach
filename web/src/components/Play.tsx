@@ -717,7 +717,13 @@ function minutesSince(epoch: number, now: number) {
   return Math.max(0, Math.floor((now - epoch) / 60000))
 }
 
-/** Every saved account's games, freshly synced, newest first. */
+/** Only the account seen in game needs checking; without one, any could have played. */
+function playedOn(profiles: LeagueProfile[], live: PlayGame['live']) {
+  const seen = profiles.filter((p) => p.id === live?.profileId)
+  return seen.length ? seen : profiles
+}
+
+/** These accounts' games, freshly synced, newest first. */
 async function syncedGames(league: LeagueRepository, profiles: LeagueProfile[]) {
   // Riot usually lists a game a minute or two after it ends.
   await Promise.allSettled(profiles.map((p) => league.sync(p.id, 0)))
@@ -780,7 +786,11 @@ function PlayingStage({
         (game.live.gameStartTime === 0 && seen.gameStartTime !== 0) ||
         game.live.championId !== seen.championId)
     )
-      onLive({ championId: seen.championId, gameStartTime: seen.gameStartTime })
+      onLive({
+        championId: seen.championId,
+        gameStartTime: seen.gameStartTime,
+        profileId: seen.profileId,
+      })
   }, [seen?.championId, seen?.gameStartTime])
   // Seen before and gone now: the game is over, straight to the reflection.
   const misses = useRef(0)
@@ -807,7 +817,11 @@ function PlayingStage({
       if (at - Date.parse(latest.current.startedAt) < 12 * 60000) return
       lastLook = at
       const entry = latest.current
-      const found = findPlayedGame(await syncedGames(league, profiles), entry, claimed)
+      const found = findPlayedGame(
+        await syncedGames(league, playedOn(profiles, entry.live)),
+        entry,
+        claimed,
+      )
       // With the live game seen, only that game ending counts.
       if (!active || !found || (entry.live && found.player.championId !== entry.live.championId))
         return
@@ -901,7 +915,7 @@ function useFoundMatch(
     let timer: number | undefined
     ;(async () => {
       setStatus('looking')
-      const games = await syncedGames(league, profiles)
+      const games = await syncedGames(league, playedOn(profiles, game.live))
       if (!active) return
       const found = findPlayedGame(games, game, claimed)
       if (found) return onFound(matchSnapshot(found, found.profileId))

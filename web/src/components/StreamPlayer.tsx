@@ -304,6 +304,8 @@ export function StreamPlayer({
     setError('')
     setLoading(true)
     setCanSeek(false)
+    // Fetch the player code while the lease is prepared, not after it.
+    void import('hls.js').catch(() => {})
     void getLease(true)
     timer = window.setInterval(() => {
       if (!lease || disposed || terminated) return

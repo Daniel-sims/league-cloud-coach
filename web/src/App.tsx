@@ -54,8 +54,6 @@ import {
   saveLibraryCache,
 } from './lib/library-cache'
 import { StreamPlayer } from './components/StreamPlayer'
-import { UploadDialog } from './components/UploadDialog'
-import { Settings } from './components/Settings'
 import { VideoReview } from './components/VideoReview'
 import { useReviewNotebook } from './components/ReviewNotebook'
 import { LearningObjectives, ObjectivesBriefing } from './components/LearningObjectives'
@@ -126,6 +124,11 @@ const MatchupView = lazyPage(
 const CompanionConnection = lazyPage(
   () => import('./components/CompanionConnection').then((m) => m.CompanionConnection),
   'Connected apps',
+)
+const Settings = lazyPage(() => import('./components/Settings').then((m) => m.Settings), 'Settings')
+const UploadDialog = lazyPage(
+  () => import('./components/UploadDialog').then((m) => m.UploadDialog),
+  'Upload video',
 )
 const pageLoading = (
   <div className="loading-state" role="status">
@@ -554,6 +557,7 @@ export function App({ authError = null }: { authError?: string | null }) {
                 <OwnVideo
                   key={ownVideoId}
                   id={ownVideoId}
+                  ownerId={session?.user.id}
                   repository={local ? localRepository : cloudRepository}
                   local={local}
                 />
@@ -621,18 +625,20 @@ export function App({ authError = null }: { authError?: string | null }) {
         </footer>
       </div>
       {settings && session && member && (
-        <Settings
-          key={session.user.id}
-          theme={theme}
-          onThemeChange={setTheme}
-          onClose={() => setSettings(false)}
-          userName={String(userName)}
-          onSignOut={() => {
-            setSignOutError('')
-            setConfirmSignOut(true)
-          }}
-          onSaved={() => setSettingsVersion((old) => old + 1)}
-        />
+        <Suspense fallback={null}>
+          <Settings
+            key={session.user.id}
+            theme={theme}
+            onThemeChange={setTheme}
+            onClose={() => setSettings(false)}
+            userName={String(userName)}
+            onSignOut={() => {
+              setSignOutError('')
+              setConfirmSignOut(true)
+            }}
+            onSaved={() => setSettingsVersion((old) => old + 1)}
+          />
+        </Suspense>
       )}
       {confirmSignOut && (
         <Dialog
@@ -864,22 +870,30 @@ function Library({
     }
     setError(reason instanceof Error ? reason.message : 'Could not refresh the library.')
   }
-  async function refresh() {
-    const epoch = libraryCacheEpoch()
-    if (repository.syncUploads) {
-      try {
-        const result = await repository.syncUploads()
-        setUploads(result?.pending || [])
-        if (result?.imported > 0) {
-          setTab('all')
-          setQuery('')
-          setNotice('Your completed upload has been added to the library.')
-        }
-        setUploadError('')
-      } catch {
-        setUploadError('Could not refresh uploads. Your saved library is still available.')
+  /** Asks Cloudflare about uploads; null when it couldn't be reached. */
+  async function syncUploads(): Promise<UploadSync | null> {
+    if (!repository.syncUploads) return null
+    try {
+      const result = await repository.syncUploads()
+      setUploads(result?.pending || [])
+      setUploadError('')
+      if (result?.imported > 0) {
+        setTab('all')
+        setQuery('')
+        setNotice('Your completed upload has been added to the library.')
       }
+      return result
+    } catch {
+      setUploadError('Could not refresh uploads. Your saved library is still available.')
+      return null
     }
+  }
+  async function refresh() {
+    await syncUploads()
+    await reloadList()
+  }
+  async function reloadList() {
+    const epoch = libraryCacheEpoch()
     let next: Recording[]
     try {
       next = await repository.list()
@@ -935,10 +949,22 @@ function Library({
   }, [repository])
   useEffect(() => {
     if (!uploads.some((upload) => upload.state !== 'error')) return
-    const timer = window.setInterval(() => {
-      void refresh().catch((e: Error) => setError(e.message))
-    }, 15000)
-    return () => window.clearInterval(timer)
+    const waiting = uploads.map((upload) => upload.videoId)
+    const check = async () => {
+      if (document.visibilityState !== 'visible') return
+      // The library only changes when an upload finishes, here or in another tab
+      // (then it has simply left the list).
+      const result = await syncUploads()
+      const left = new Set(result?.pending.map((upload) => upload.videoId))
+      if (result && (result.imported > 0 || waiting.some((id) => !left.has(id)))) await reloadList()
+    }
+    const run = () => void check().catch((e: Error) => setError(e.message))
+    const timer = window.setInterval(run, 15000)
+    document.addEventListener('visibilitychange', run)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', run)
+    }
   }, [repository, uploads.length, uploads.some((upload) => upload.state !== 'error')])
   async function changed(message: string) {
     if (!local) {
@@ -1165,23 +1191,25 @@ function Library({
         </span>
       </div>
       {modal === 'upload' && ownerId && (
-        <UploadDialog
-          ownerId={ownerId}
-          onClose={() => {
-            setModal(null)
-            void refresh().catch((e: Error) => setError(e.message))
-          }}
-          onSaved={async () => {
-            setTab('all')
-            setQuery('')
-            setNotice('Video uploaded and added to your library.')
-            try {
-              await refresh()
-            } catch (e) {
-              setError((e as Error).message)
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <UploadDialog
+            ownerId={ownerId}
+            onClose={() => {
+              setModal(null)
+              void refresh().catch((e: Error) => setError(e.message))
+            }}
+            onSaved={async () => {
+              setTab('all')
+              setQuery('')
+              setNotice('Video uploaded and added to your library.')
+              try {
+                await refresh()
+              } catch (e) {
+                setError((e as Error).message)
+              }
+            }}
+          />
+        </Suspense>
       )}
       {modal === 'add' && (
         <AddDialog
@@ -1949,15 +1977,21 @@ function RemoveDialog({
 
 function OwnVideo({
   id,
+  ownerId,
   repository,
   local,
 }: {
   id: string
+  ownerId?: string
   repository: LibraryRepository
   local: boolean
 }) {
-  const [record, setRecord] = useState<Recording | null>(null)
-  const [loading, setLoading] = useState(true)
+  // Open straight away from the library this browser already holds; the fresh
+  // list below then corrects it.
+  const [record, setRecord] = useState<Recording | null>(() =>
+    local ? null : (readLibraryCache(ownerId)?.find((r) => r.id === id) ?? null),
+  )
+  const [loading, setLoading] = useState(!record)
   const [error, setError] = useState('')
   const [share, setShare] = useState(false)
   // Sharing needs the game clock synced so the coach's events jump to the right frame.
@@ -1974,7 +2008,6 @@ function OwnVideo({
   const notebook = useReviewNotebook(review)
   useEffect(() => {
     let active = true
-    setLoading(true)
     repository
       .list()
       .then((rows) => {
@@ -2008,7 +2041,7 @@ function OwnVideo({
           <LoaderCircle className="spin" />
           Opening recording…
         </div>
-      ) : error ? (
+      ) : error && !record ? (
         <ErrorNotice message={error} />
       ) : record ? (
         <>

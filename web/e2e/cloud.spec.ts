@@ -177,13 +177,15 @@ async function mockBackend(context: BrowserContext, state: Fixture) {
               },
             ]
           : []
-    if (name === 'get_recording_review' || name === 'get_recording_review_since')
+    if (name === 'get_recording_live')
       result = {
         matchId: null,
         review: null,
         syncedAt: null,
         anchor: state.unsynced ? null : { gameTimeSeconds: 60, videoOffsetSeconds: 30 },
         comments: [],
+        captures: [],
+        notes: { draft: null, reviews: [] },
       }
     if (name === 'rename_recording') state.rows[0].title = args.p_title
     if (name === 'remove_recording') {

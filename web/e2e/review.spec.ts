@@ -125,7 +125,7 @@ async function mock(context: BrowserContext, state: State, owner: boolean) {
     })
     const notesView = () => {
       const own = (note: NotesRecord) =>
-        name.includes('recording_notes')
+        name.includes('recording_')
           ? note.role === 'owner'
           : note.role === 'coach' && note.key === args.p_author_key
       const draft = state.notes?.find(own)
@@ -189,11 +189,6 @@ async function mock(context: BrowserContext, state: State, owner: boolean) {
       }
       result = notesView()
     }
-    if (name === 'list_recording_captures')
-      result = (state.captures ?? []).map(({ image: _image, key, ...capture }) => ({
-        ...capture,
-        mine: args.p_token ? key === args.p_author_key : capture.role === 'owner',
-      }))
     if (name === 'get_recording_capture')
       result = state.captures?.find((capture) => capture.id === args.p_capture)?.image
     if (name === 'add_recording_capture') {
@@ -284,10 +279,15 @@ async function mock(context: BrowserContext, state: State, owner: boolean) {
       state.review = reviewPayload()
       result = { ok: true }
     }
-    if (name === 'get_recording_review' || name === 'get_recording_review_since')
-      result = view(null)
-    if (name === 'get_shared_review' || name === 'get_shared_review_since')
-      result = view(String(args.p_author_key))
+    if (name === 'get_recording_live' || name === 'get_shared_live')
+      result = {
+        ...view(args.p_token ? String(args.p_author_key) : null),
+        captures: (state.captures ?? []).map(({ image: _image, key, ...capture }) => ({
+          ...capture,
+          mine: args.p_token ? key === args.p_author_key : capture.role === 'owner',
+        })),
+        notes: notesView(),
+      }
     if (name === 'set_recording_anchor')
       state.anchor =
         args.p_game_time === null

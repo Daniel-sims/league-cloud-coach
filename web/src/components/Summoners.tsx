@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, RefreshCw, Search, UserRound } from 'lucide-react'
 import '../league.css'
 import { MatchRow, RankCard, RecentSummary, SeasonChampions } from './LeagueParts'
@@ -284,7 +284,7 @@ export function SummonerProfile({
     window.location.hash = own ? '/home' : profileHash(platform, player.puuid)
   }
   const ownAccount = mine.find((p) => p.puuid === puuid && p.platform === platform)
-  const games = gamesFor(matches, puuid)
+  const games = useMemo(() => gamesFor(matches, puuid), [matches, puuid])
   const recent = games.slice(0, 20)
   const named = profile.gameName ? `${profile.gameName}#${profile.tagLine}` : 'Player'
   return (

@@ -28,6 +28,10 @@ const regions: Record<string, string> = {
   na1: "americas",
   kr: "asia",
 };
+// Games listed per sync call, and how many of those one call may download. The
+// cap keeps a call inside the edge runtime's limits; the client asks again.
+const syncPage = 20;
+const syncDownloads = 10;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 // Keep only the post-game fields this product uses; never persist keys.
@@ -132,12 +136,22 @@ export function createRiotHandler(deps: Dependencies) {
       if (authError || !auth.user)
         throw new Failure(401, "Sign in again to continue.");
       const ownerId = auth.user.id;
-      const { data: membership, error: membershipError } = await admin
-        .from("owner_memberships")
-        .select("enabled")
-        .eq("user_id", ownerId)
-        .eq("enabled", true)
-        .maybeSingle();
+      const [
+        { data: membership, error: membershipError },
+        { data: credential, error: credentialError },
+      ] = await Promise.all([
+        admin
+          .from("owner_memberships")
+          .select("enabled")
+          .eq("user_id", ownerId)
+          .eq("enabled", true)
+          .maybeSingle(),
+        admin
+          .from("riot_credentials")
+          .select("encrypted_token,updated_at")
+          .eq("owner_id", ownerId)
+          .maybeSingle(),
+      ]);
       if (membershipError || !membership)
         throw new Failure(403, "Workspace owner access required.");
       const raw = await request.text();
@@ -168,11 +182,6 @@ export function createRiotHandler(deps: Dependencies) {
         ].includes(body.action)
       )
         throw new Failure(400, "Choose a League action.");
-      const { data: credential, error: credentialError } = await admin
-        .from("riot_credentials")
-        .select("encrypted_token,updated_at")
-        .eq("owner_id", ownerId)
-        .maybeSingle();
       if (credentialError)
         throw new Failure(
           503,
@@ -243,7 +252,16 @@ export function createRiotHandler(deps: Dependencies) {
         deps.sleep ??
         ((ms: number) =>
           new Promise<void>((resolve) => setTimeout(resolve, ms)));
-      // Mirrors the desktop client: every call is paced through the shared
+      // Riot limits each key separately on each host, so each pair has its own
+      // budget. The key itself never reaches the database, only a digest.
+      const digest = await (deps.crypto ?? crypto).subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(key),
+      );
+      const keyId = Array.from(new Uint8Array(digest).slice(0, 8), (x) =>
+        x.toString(16).padStart(2, "0"),
+      ).join("");
+      // Mirrors the desktop client: every call is paced through that shared
       // budget, then 429s wait out Retry-After, 5xx back off, and a freshly
       // generated key's first 401/403s are ridden out before giving up.
       async function riot(host: string, path: string) {
@@ -251,6 +269,7 @@ export function createRiotHandler(deps: Dependencies) {
         for (let attempt = 0; ; attempt++) {
           const { data: wait, error: budgetError } = await admin.rpc(
             "reserve_riot_request",
+            { p_bucket: `${keyId}:${host}` },
           );
           if (budgetError || typeof wait !== "number" || wait < 0)
             throw new Failure(
@@ -320,14 +339,16 @@ export function createRiotHandler(deps: Dependencies) {
         puuid: string,
         account: { gameName: string; tagLine: string },
       ) {
-        const summoner = await riot(
-          platform,
-          `/lol/summoner/v4/summoners/by-puuid/${encodeURIComponent(puuid)}`,
-        );
-        const ranks = await riot(
-          platform,
-          `/lol/league/v4/entries/by-puuid/${encodeURIComponent(puuid)}`,
-        );
+        const [summoner, ranks] = await Promise.all([
+          riot(
+            platform,
+            `/lol/summoner/v4/summoners/by-puuid/${encodeURIComponent(puuid)}`,
+          ),
+          riot(
+            platform,
+            `/lol/league/v4/entries/by-puuid/${encodeURIComponent(puuid)}`,
+          ),
+        ]);
         if (!Array.isArray(ranks))
           throw new Failure(
             502,
@@ -506,26 +527,30 @@ export function createRiotHandler(deps: Dependencies) {
           )
         )
           throw new Failure(502, "Riot returned an incomplete match list.");
-        const matches = [];
-        for (const id of ids) {
-          if ((known as string[]).includes(id)) continue;
-          const match = await riot(
-            regions[platform],
-            `/lol/match/v5/matches/${id}`,
-          );
-          const info = match.info;
-          if (
-            match.metadata?.matchId !== id ||
-            !info ||
-            !Array.isArray(info.participants) ||
-            !info.participants.some((p: { puuid: string }) => p.puuid === puuid)
-          )
-            throw new Failure(
-              502,
-              "Riot returned an incomplete game. Retry to continue.",
-            );
-          matches.push(reduceMatch(id, info));
-        }
+        const matches = await Promise.all(
+          (ids as string[])
+            .filter((id) => !(known as string[]).includes(id))
+            .map(async (id) => {
+              const match = await riot(
+                regions[platform],
+                `/lol/match/v5/matches/${id}`,
+              );
+              const info = match.info;
+              if (
+                match.metadata?.matchId !== id ||
+                !info ||
+                !Array.isArray(info.participants) ||
+                !info.participants.some(
+                  (p: { puuid: string }) => p.puuid === puuid,
+                )
+              )
+                throw new Failure(
+                  502,
+                  "Riot returned an incomplete game. Retry to continue.",
+                );
+              return reduceMatch(id, info);
+            }),
+        );
         return reply({
           ids,
           matches,
@@ -801,74 +826,95 @@ export function createRiotHandler(deps: Dependencies) {
         // Small resumable pages stay inside edge runtime limits. Cache immutable matches.
         const ids = await riot(
           regions[profile.platform],
-          `/lol/match/v5/matches/by-puuid/${encodeURIComponent(profile.puuid)}/ids?start=${start}&count=5${window}`,
+          `/lol/match/v5/matches/by-puuid/${encodeURIComponent(profile.puuid)}/ids?start=${start}&count=${syncPage}${window}`,
         );
         if (
           !Array.isArray(ids) ||
-          ids.length > 5 ||
+          ids.length > syncPage ||
           ids.some(
             (id) => typeof id !== "string" || !/^[A-Z0-9]+_\d+$/.test(id),
           )
         )
           throw new Failure(502, "Riot returned an incomplete match list.");
-        for (const id of ids) {
-          const { data: exists, error: cacheError } = await admin
+        // One lookup for the page. Only one player's level is read back, not
+        // the saved game: levels were added for all ten players at once.
+        const levels = new Map<string, unknown>();
+        if (ids.length) {
+          const { data: rows, error: cacheError } = await admin
             .from("league_matches")
-            .select("match")
+            .select("match_id,level:match->participants->0->summonerLevel")
             .eq("profile_id", profile.id)
-            .eq("match_id", id)
-            .maybeSingle();
+            .in("match_id", ids);
           if (cacheError)
             throw new Failure(503, "Could not read saved history.");
-          // Games saved before account levels were kept are fetched once more.
-          const needsLevel =
-            exists &&
-            !(exists.match?.participants ?? []).every(
-              (p: { summonerLevel?: unknown }) =>
-                typeof p.summonerLevel === "number",
-            );
-          if (exists && !needsLevel) continue;
-          let match;
-          try {
-            match = await riot(
-              regions[profile.platform],
-              `/lol/match/v5/matches/${id}`,
-            );
-          } catch (error) {
-            if (needsLevel && error instanceof Failure && error.status === 404)
-              continue;
-            throw error;
-          }
-          const info = match.info;
-          if (
-            match.metadata?.matchId !== id ||
-            !info ||
-            !Array.isArray(info.participants) ||
-            !info.participants.some(
-              (p: { puuid: string }) => p.puuid === profile.puuid,
-            )
-          )
-            throw new Failure(
-              502,
-              "Riot returned an incomplete game. Retry to continue syncing.",
-            );
-          const data = reduceMatch(id, info);
-          const { error } = await admin.from("league_matches").upsert({
-            profile_id: profile.id,
-            match_id: id,
-            game_creation: info.gameCreation,
-            match: data,
-          });
-          if (error)
-            throw new Failure(
-              503,
-              "Could not save this game. Retry to continue syncing.",
-            );
+          for (const row of (rows ?? []) as unknown as {
+            match_id: string;
+            level: unknown;
+          }[])
+            levels.set(row.match_id, row.level);
         }
+        // Games saved before account levels were kept are fetched once more.
+        const wanted = (ids as string[]).filter(
+          (id) => typeof levels.get(id) !== "number",
+        );
+        const downloads = wanted.slice(0, syncDownloads);
+        // Everything before the first game left for the next call is done.
+        const done =
+          wanted.length > downloads.length
+            ? ids.indexOf(wanted[syncDownloads])
+            : ids.length;
+        let stored = 0;
+        const results = await Promise.allSettled(
+          downloads.map(async (id) => {
+            let match;
+            try {
+              match = await riot(
+                regions[profile.platform],
+                `/lol/match/v5/matches/${id}`,
+              );
+            } catch (error) {
+              if (
+                levels.has(id) &&
+                error instanceof Failure &&
+                error.status === 404
+              )
+                return;
+              throw error;
+            }
+            const info = match.info;
+            if (
+              match.metadata?.matchId !== id ||
+              !info ||
+              !Array.isArray(info.participants) ||
+              !info.participants.some(
+                (p: { puuid: string }) => p.puuid === profile.puuid,
+              )
+            )
+              throw new Failure(
+                502,
+                "Riot returned an incomplete game. Retry to continue syncing.",
+              );
+            const { error } = await admin.from("league_matches").upsert({
+              profile_id: profile.id,
+              match_id: id,
+              game_creation: info.gameCreation,
+              match: reduceMatch(id, info),
+            });
+            if (error)
+              throw new Failure(
+                503,
+                "Could not save this game. Retry to continue syncing.",
+              );
+            stored++;
+          }),
+        );
+        // Every download settles first, so games that arrived are kept.
+        for (const result of results)
+          if (result.status === "rejected") throw result.reason;
         const { error } = await admin.rpc("complete_league_sync", {
           p_profile: profile.id,
           p_owner: ownerId,
-          p_cursor: start + ids.length,
+          p_cursor: start + done,
         });
         if (error)
           throw new Failure(
@@ -876,8 +922,9 @@ export function createRiotHandler(deps: Dependencies) {
             "Games saved, but sync status could not be updated. Please retry.",
           );
         return reply({
-          nextStart: start + ids.length,
-          hasMore: ids.length === 5,
+          nextStart: start + done,
+          hasMore: done < ids.length || ids.length === syncPage,
+          saved: stored,
         });
       };
       // Re-resolve the account's puuid under the current key, drop games cached

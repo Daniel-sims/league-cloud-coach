@@ -79,6 +79,8 @@ export interface ReviewRepository {
   loadNotes?(): Promise<ReviewNotes | null>
   saveNotes?(input: NotesInput): Promise<ReviewNotes>
   load(): Promise<ReviewData | null>
+  /** Notes arrive with every `load`; this hands them on. Returns an unsubscribe. */
+  onNotes?(listener: (notes: ReviewNotes) => void): () => void
   addComment(input: CommentInput, authorName?: string): Promise<void>
   updateComment(id: string, input: Omit<CommentInput, 'videoMs'>): Promise<void>
   deleteComment(id: string): Promise<void>
@@ -93,7 +95,11 @@ export interface ReviewRepository {
 // The stored match payload (~45 KB) rarely changes, but the review is polled
 // every few seconds for comments. Each repository keeps the payload it has and
 // tells the server its version; an unchanged payload is left out of the reply.
-type ReviewReply = ReviewData & { reviewVersion?: string | null; reviewUnchanged?: boolean }
+type ReviewReply = ReviewData & {
+  reviewVersion?: string | null
+  reviewUnchanged?: boolean
+  notes?: ReviewNotes
+}
 function reviewPayloadCache() {
   let version: string | null = null
   let payload: ReviewData['review'] = null
@@ -101,7 +107,7 @@ function reviewPayloadCache() {
     version: () => version,
     merge(reply: ReviewReply | null): ReviewData | null {
       if (!reply) return null
-      const { reviewVersion, reviewUnchanged, ...data } = reply
+      const { reviewVersion, reviewUnchanged, notes: _notes, ...data } = reply
       if (reviewUnchanged) return { ...data, review: payload }
       version = reviewVersion ?? null
       payload = data.review ?? null
@@ -110,35 +116,67 @@ function reviewPayloadCache() {
   }
 }
 
+// One poll carries the review and the notes. Notes read before or during a save
+// would put the old text and version back, so those are dropped.
+function notesFeed() {
+  const listeners = new Set<(notes: ReviewNotes) => void>()
+  let saves = 0
+  return {
+    onNotes(listener: (notes: ReviewNotes) => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    async saving<T>(work: () => Promise<T>): Promise<T> {
+      saves++
+      try {
+        return await work()
+      } finally {
+        saves++
+      }
+    },
+    async poll(load: () => Promise<ReviewReply | null>) {
+      const before = saves
+      const reply = await load()
+      if (reply?.notes && before === saves && before % 2 === 0)
+        for (const listener of listeners) listener(reply.notes)
+      return reply
+    },
+  }
+}
+
 export function ownerReview(recordingId: string): ReviewRepository {
   const cache = reviewPayloadCache()
+  const feed = notesFeed()
   return {
     role: 'owner',
     objectives: ownerObjectives,
     loadNotes: () => rpc<ReviewNotes>('get_recording_notes', { p_id: recordingId }),
+    onNotes: feed.onNotes,
     saveNotes: ({ body, version, complete }) =>
-      rpc<ReviewNotes>('save_recording_notes', {
-        p_id: recordingId,
-        p_body: body,
-        p_version: version,
-        p_complete: complete,
-      }),
+      feed.saving(() =>
+        rpc<ReviewNotes>('save_recording_notes', {
+          p_id: recordingId,
+          p_body: body,
+          p_version: version,
+          p_complete: complete,
+        }),
+      ),
     addMoment: async (videoMs, note) => {
       await rpc('add_recording_moment', { p_id: recordingId, p_video_ms: videoMs, p_note: note })
     },
     updateMoment: (id, note) => rpc('update_recording_moment', { p_moment: id, p_note: note }),
     deleteMoment: (id) => rpc('delete_recording_moment', { p_moment: id }),
-    load: async () => {
-      const [reply, captures] = await Promise.all([
-        rpc<ReviewReply>('get_recording_review_since', {
-          p_id: recordingId,
-          p_review_version: cache.version(),
-        }),
-        rpc<ReviewCapture[]>('list_recording_captures', { p_recording: recordingId }),
-      ])
-      const review = cache.merge(reply)
-      return review ? { ...review, captures: captures ?? [] } : null
-    },
+    load: async () =>
+      cache.merge(
+        await feed.poll(() =>
+          rpc<ReviewReply>('get_recording_live', {
+            p_id: recordingId,
+            p_review_version: cache.version(),
+          }),
+        ),
+      ),
     addCapture: async ({ videoMs, image, body }) => {
       await rpc('add_recording_capture', {
         p_recording: recordingId,
@@ -179,35 +217,34 @@ export function sharedReview(
   // A named guest's identity belongs to the link, not the browser.
   const key = guest?.key ?? authorKey()
   const cache = reviewPayloadCache()
+  const feed = notesFeed()
   return {
     role: 'coach',
     ...(guest ? { guestName: guest.name } : {}),
     objectives: sharedObjectives(token, key, () => guest?.name ?? savedCoachName()),
     loadNotes: () => rpc<ReviewNotes>('get_shared_notes', { p_token: token, p_author_key: key }),
+    onNotes: feed.onNotes,
     saveNotes: ({ body, version, complete, author }) =>
-      rpc<ReviewNotes>('save_shared_notes', {
-        p_token: token,
-        p_author_key: key,
-        p_author_name: author,
-        p_body: body,
-        p_version: version,
-        p_complete: complete,
-      }),
-    load: async () => {
-      const review = cache.merge(
-        await rpc<ReviewReply | null>('get_shared_review_since', {
+      feed.saving(() =>
+        rpc<ReviewNotes>('save_shared_notes', {
           p_token: token,
           p_author_key: key,
-          p_review_version: cache.version(),
+          p_author_name: author,
+          p_body: body,
+          p_version: version,
+          p_complete: complete,
         }),
-      )
-      if (!review) return null
-      const captures = await rpc<ReviewCapture[]>('list_recording_captures', {
-        p_token: token,
-        p_author_key: key,
-      })
-      return { ...review, captures: captures ?? [] }
-    },
+      ),
+    load: async () =>
+      cache.merge(
+        await feed.poll(() =>
+          rpc<ReviewReply | null>('get_shared_live', {
+            p_token: token,
+            p_author_key: key,
+            p_review_version: cache.version(),
+          }),
+        ),
+      ),
     addCapture: async ({ videoMs, image, body }, authorName) => {
       await rpc('add_recording_capture', {
         p_token: token,

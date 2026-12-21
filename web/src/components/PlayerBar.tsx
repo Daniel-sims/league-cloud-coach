@@ -96,6 +96,17 @@ function read(controller: PlayerController): Snapshot {
   }
 }
 
+/** Whether two reads show the same thing, so a paused bar doesn't re-render. */
+export const sameSnapshot = (a: Snapshot, b: Snapshot) =>
+  a.time === b.time &&
+  a.duration === b.duration &&
+  a.paused === b.paused &&
+  a.rate === b.rate &&
+  a.volume === b.volume &&
+  a.muted === b.muted &&
+  a.buffered.length === b.buffered.length &&
+  a.buffered.every(([from, to], i) => from === b.buffered[i][0] && to === b.buffered[i][1])
+
 /**
  * The review's own control bar under the video: seek steps, play/pause,
  * a scrubber with buffered ranges and timeline markers, speed, volume,
@@ -157,7 +168,11 @@ export function PlayerBar({
       setState(empty)
       return
     }
-    const tick = () => setState(read(controller))
+    const tick = () =>
+      setState((current) => {
+        const next = read(controller)
+        return sameSnapshot(current, next) ? current : next
+      })
     tick()
     const timer = window.setInterval(tick, 200)
     return () => clearInterval(timer)

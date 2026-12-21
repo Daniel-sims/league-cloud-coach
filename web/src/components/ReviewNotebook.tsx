@@ -12,8 +12,6 @@ import {
 
 const emptyNotes: ReviewNotes = { draft: null, reviews: [], guestDrafts: [] }
 
-const liveRefreshMs = 6000
-
 export function useReviewNotebook(repository: ReviewRepository | null) {
   const defaultName = () => repository?.guestName ?? savedCoachName()
   const [view, setView] = useState<'timeline' | 'notes'>('timeline')
@@ -58,36 +56,43 @@ export function useReviewNotebook(repository: ReviewRepository | null) {
     session.author = value
     setAuthor(value)
   }
+  const accept = useCallback(
+    (next: ReviewNotes, replace = false) => {
+      if (!session.active) return
+      // Live polls mostly repeat what is already shown.
+      setData((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next))
+      if (replace || (!isDirty() && session.pending === 0)) {
+        session.body = session.savedBody = next.draft?.body ?? ''
+        // A name typed while the notes were loading isn't "dirty" until there
+        // is a body to save with it, so keep it rather than wiping it.
+        const typedName = !repository?.guestName && session.author !== session.savedAuthor
+        session.savedAuthor = repository?.guestName ?? next.draft?.author ?? savedCoachName()
+        if (!typedName) session.author = session.savedAuthor
+        session.version = next.draft?.version ?? 0
+        setBody(session.body)
+        setSavedBody(session.body)
+        setAuthor(session.author)
+        setSavedAuthor(session.author)
+      }
+      session.ready = true
+      setReady(true)
+      setError('')
+    },
+    [repository, session],
+  )
   const load = useCallback(
     async (replace = false) => {
       if (!repository?.loadNotes) return
       try {
         const next = await repository.loadNotes()
         if (!next) throw new Error('Review notes are not available for this recording.')
-        if (!session.active) return
-        setData(next)
-        if (replace || (!isDirty() && session.pending === 0)) {
-          session.body = session.savedBody = next.draft?.body ?? ''
-          // A name typed while the notes were loading isn't "dirty" until there
-          // is a body to save with it, so keep it rather than wiping it.
-          const typedName = !repository.guestName && session.author !== session.savedAuthor
-          session.savedAuthor = repository.guestName ?? next.draft?.author ?? savedCoachName()
-          if (!typedName) session.author = session.savedAuthor
-          session.version = next.draft?.version ?? 0
-          setBody(session.body)
-          setSavedBody(session.body)
-          setAuthor(session.author)
-          setSavedAuthor(session.author)
-        }
-        session.ready = true
-        setReady(true)
-        setError('')
+        accept(next, replace)
       } catch (reason) {
         if (session.active)
           setError(reason instanceof Error ? reason.message : 'Could not load review notes.')
       }
     },
-    [repository, session],
+    [repository, session, accept],
   )
 
   const persist = useCallback(
@@ -156,25 +161,20 @@ export function useReviewNotebook(repository: ReviewRepository | null) {
     setView('timeline')
     setFinishing(false)
     void load()
-    const focus = () => {
-      if (!isDirty() && session.pending === 0) void load()
-    }
-    window.addEventListener('focus', focus)
     return () => {
       session.active = false
-      window.removeEventListener('focus', focus)
       if (session.ready && isDirty() && (repository?.role !== 'coach' || session.author.trim()))
         void persist().catch(() => {})
     }
   }, [repository, session, load, persist])
-  // Live review: pick up what the other side is writing without a reload.
-  useEffect(() => {
-    if (!repository?.loadNotes) return
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !isDirty() && session.pending === 0) void load()
-    }, liveRefreshMs)
-    return () => window.clearInterval(timer)
-  }, [repository, session, load])
+  // Live review: the timeline's polling brings what the other side is writing.
+  useEffect(
+    () =>
+      repository?.onNotes?.((next) => {
+        if (!isDirty() && session.pending === 0) accept(next)
+      }),
+    [repository, session, accept],
+  )
   useEffect(() => {
     if (!ready || !dirty || finishing || error || (repository?.role === 'coach' && !author.trim()))
       return

@@ -159,6 +159,7 @@ async function refresh(id: string, fetchChanges: FetchChanges): Promise<LeagueMa
     ? { at: new Date(Date.parse(usable.cursor.at) - OVERLAP_MS).toISOString(), id: '' }
     : null
   let cursor = usable?.cursor
+  let changed = !usable
   for (;;) {
     let page: ChangePage
     try {
@@ -168,12 +169,22 @@ async function refresh(id: string, fetchChanges: FetchChanges): Promise<LeagueMa
       if (error instanceof AccessDeniedError) await forget(id)
       throw error
     }
-    for (const match of page.matches) byId.set(match.id, match)
+    for (const match of page.matches) {
+      // The rewound cursor re-sends the newest games; most are already held.
+      const held = byId.get(match.id)
+      if (held && JSON.stringify(held) === JSON.stringify(match)) continue
+      byId.set(match.id, match)
+      changed = true
+    }
     if (page.cursor && (!cursor || Date.parse(page.cursor.at) >= Date.parse(cursor.at)))
       cursor = page.cursor
     if (page.matches.length < PAGE || !page.cursor) break
     after = page.cursor
   }
+  // Nothing new: keep the same array (so views don't recompute) and skip
+  // rewriting the whole history to storage.
+  if (usable && !changed && cursor?.at === usable.cursor?.at && cursor?.id === usable.cursor?.id)
+    return usable.matches
   const matches = [...byId.values()].sort(newestFirst)
   // An empty history has no cursor yet; keep it uncached so the next visit asks again.
   if (cursor) void save(id, { matches, cursor, savedAt: Date.now() })

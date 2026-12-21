@@ -31,6 +31,7 @@ function table(name: string) {
     }),
     select: vi.fn(() => query),
     eq: vi.fn(() => query),
+    in: vi.fn(() => query),
     insert: vi.fn((data: unknown) => {
       writes(name, data);
       operation = "write";
@@ -59,21 +60,17 @@ function table(name: string) {
               : null
             : name === "riot_credentials"
               ? credential
-              : cached
-                ? {
-                    match_id: "EUW1_1",
-                    match: {
-                      participants: [
-                        cached === "no-level" ? {} : { summonerLevel: 10 },
-                      ],
-                    },
-                  }
-                : null,
+              : null,
       error: null,
     })),
     then: (resolve: (value: unknown) => unknown) =>
       Promise.resolve({
-        data: operation === "write" ? null : [],
+        data:
+          operation === "write"
+            ? null
+            : name === "league_matches" && cached
+              ? [{ match_id: "EUW1_1", level: cached === "no-level" ? null : 10 }]
+              : [],
         error: null,
       }).then(resolve),
   };
@@ -215,7 +212,11 @@ it("rejects cross-owner profile access before Riot requests", async () => {
 });
 it("stores API match fields idempotently, strips unused fields and advances the cursor only on a completed page", async () => {
   const response = await request({ action: "sync", profileId: id, start: 0 });
-  expect(await response.json()).toEqual({ nextStart: 1, hasMore: false });
+  expect(await response.json()).toEqual({
+    nextStart: 1,
+    hasMore: false,
+    saved: 1,
+  });
   const stored = writes.mock.calls.find(
     (call) => call[0] === "league_matches",
   )![1];
@@ -613,4 +614,63 @@ it("answers not in game when Riot has no live game, and rejects a game without t
   expect((await request({ action: "live-game", profileId: id })).status).toBe(
     404,
   );
+});
+
+const gameResponse = (matchId: string) =>
+  new Response(
+    JSON.stringify({
+      metadata: { matchId },
+      info: {
+        gameCreation: 1,
+        participants: [{ puuid: "verified-player", summonerLevel: 1 }],
+      },
+    }),
+  );
+it("lists 20 games per call, downloads at most 10 and resumes at the first one left", async () => {
+  cached = true; // EUW1_1 is saved already
+  const ids = Array.from({ length: 20 }, (_, i) => `EUW1_${i + 1}`);
+  provider.mockImplementation(async (url: string) =>
+    url.includes("/ids?")
+      ? new Response(JSON.stringify(ids))
+      : gameResponse(url.split("/matches/")[1]),
+  );
+  const response = await request({ action: "sync", profileId: id, start: 40 });
+  // Ten new games after the saved one, so 11 of the page are done.
+  expect(await response.json()).toEqual({
+    nextStart: 51,
+    hasMore: true,
+    saved: 10,
+  });
+  expect(provider.mock.calls[0][0]).toContain("start=40&count=20");
+  expect(provider).toHaveBeenCalledTimes(11);
+});
+it("keeps the games that arrived when another in the page fails", async () => {
+  provider.mockImplementation(async (url: string) =>
+    url.includes("/ids?")
+      ? new Response(JSON.stringify(["EUW1_1", "EUW1_2"]))
+      : url.endsWith("EUW1_1")
+        ? new Response("{}", { status: 404 })
+        : gameResponse("EUW1_2"),
+  );
+  const response = await request({ action: "sync", profileId: id, start: 0 });
+  expect(response.status).toBe(404);
+  expect(
+    writes.mock.calls.filter((c) => c[0] === "league_matches"),
+  ).toHaveLength(1);
+  expect(rpc.mock.calls.some((c) => c[0] === "complete_league_sync")).toBe(
+    false,
+  );
+});
+it("paces each Riot host separately and never sends the key to the database", async () => {
+  await request({ action: "connect", platform: "euw1", riotId: "A Name#EUW" });
+  const buckets = rpc.mock.calls
+    .filter((c) => c[0] === "reserve_riot_request")
+    .map((c) => c[1].p_bucket);
+  expect(buckets.map((b) => b.split(":")[1])).toEqual([
+    "europe",
+    "euw1",
+    "euw1",
+  ]);
+  expect(new Set(buckets.map((b) => b.split(":")[0])).size).toBe(1);
+  expect(JSON.stringify(rpc.mock.calls)).not.toContain("private-riot-key");
 });

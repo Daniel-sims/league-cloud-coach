@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { RefreshCw, Plus, Swords, UserRound, SlidersHorizontal } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { MatchRow, RankCard, RecentSummary, SeasonChampions, Select } from './LeagueParts'
@@ -173,14 +173,18 @@ export function Home({
       if (!older) await repository.refreshProfile(id)
       let start = older ? Math.max(cursor[id] || 0, profile.historyCursor || 0) : 0
       let hasMore = true
-      for (let n = 0; n < count && hasMore; n += 5) {
+      const from = start
+      // The server decides how many games one page covers.
+      while (start - from < count && hasMore) {
         if (!mounted.current) break
-        setBusy(`Syncing games ${n + 1}–${n + 5}…`)
+        setBusy(`Syncing games from ${start - from + 1}…`)
         const page = await repository.sync(id, start)
         start = page.nextStart
         hasMore = page.hasMore
         setCursor((old) => ({ ...old, [id]: Math.max(old[id] || 0, start) }))
         setExhausted((old) => ({ ...old, [id]: !hasMore }))
+        // A page with nothing new leaves the list as it is.
+        if (page.saved === 0) continue
         const rows = await repository.matches(id)
         if (mounted.current) setMatches(rows)
       }
@@ -203,30 +207,47 @@ export function Home({
     }
   }
 
-  const games = profile ? gamesFor(matches, profile.puuid) : []
-  const queued = soloOnly ? games.filter((g) => g.queueId === 420) : games
-  const recent = queued.slice(0, windowCount)
-  const stats = summary(recent)
-  const champions = championGroups(recent).slice(0, 5)
-  const effectiveFilter = soloOnly ? { ...filter, queue: '420' } : filter
-  const filtered = filterGames(games, effectiveFilter)
+  // The history can be hundreds of games: derive it once per change, not on
+  // every progress message or keystroke.
+  const puuid = profile?.puuid
+  const games = useMemo(() => (puuid ? gamesFor(matches, puuid) : []), [matches, puuid])
+  const queued = useMemo(
+    () => (soloOnly ? games.filter((g) => g.queueId === 420) : games),
+    [games, soloOnly],
+  )
+  const recent = useMemo(() => queued.slice(0, windowCount), [queued, windowCount])
+  const stats = useMemo(() => summary(recent), [recent])
+  const champions = useMemo(() => championGroups(recent).slice(0, 5), [recent])
+  const effectiveFilter = useMemo(
+    () => (soloOnly ? { ...filter, queue: '420' } : filter),
+    [filter, soloOnly],
+  )
+  const filtered = useMemo(() => filterGames(games, effectiveFilter), [games, effectiveFilter])
   const activeFilters = (Object.keys(emptyFilter) as (keyof HistoryFilter)[]).filter(
     (key) => filter[key] !== emptyFilter[key],
   ).length
-  const playedOptions = [
-    ...new Map(
-      games.map((g) => [g.player.championId, championLabel(g.player.championName)]),
-    ).entries(),
-  ].sort((a, b) => a[1].localeCompare(b[1]))
-  const opponentOptions = [
-    ...new Map(
-      games.flatMap((g) =>
-        g.participants
-          .filter((p) => p.teamId !== g.player.teamId)
-          .map((p) => [p.championId, championLabel(p.championName)] as const),
-      ),
-    ).entries(),
-  ].sort((a, b) => a[1].localeCompare(b[1]))
+  const playedOptions = useMemo(
+    () =>
+      [
+        ...new Map(
+          games.map((g) => [g.player.championId, championLabel(g.player.championName)]),
+        ).entries(),
+      ].sort((a, b) => a[1].localeCompare(b[1])),
+    [games],
+  )
+  const opponentOptions = useMemo(
+    () =>
+      [
+        ...new Map(
+          games.flatMap((g) =>
+            g.participants
+              .filter((p) => p.teamId !== g.player.teamId)
+              .map((p) => [p.championId, championLabel(p.championName)] as const),
+          ),
+        ).entries(),
+      ].sort((a, b) => a[1].localeCompare(b[1])),
+    [games],
+  )
   const updateFilter = (key: keyof HistoryFilter, value: string | boolean) => {
     setFilter((old) => ({ ...old, [key]: value }))
     setLimit(20)

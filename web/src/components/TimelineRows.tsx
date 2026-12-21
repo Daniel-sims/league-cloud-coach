@@ -1,4 +1,11 @@
-import { useEffect, useState, type MouseEvent, type ReactNode, type KeyboardEvent } from 'react'
+import {
+  memo,
+  useEffect,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+  type KeyboardEvent,
+} from 'react'
 import { Clock, MapPin, Pencil, Shield, Skull, Sparkles, Trash2, UserX, Zap } from 'lucide-react'
 import { championIcon } from '../lib/league'
 import {
@@ -17,6 +24,7 @@ import {
 import {
   commentKinds,
   type ReviewCapture,
+  type KeyMoment,
   type ReviewComment,
   type ReviewRepository,
 } from '../lib/review'
@@ -117,14 +125,15 @@ function ItemCard({ stacks, patch }: { stacks: ItemStack[]; patch: string }) {
   )
 }
 
-export function EventRow({
+// Rows are memoised: pass handlers that keep their identity (see useStable).
+export const EventRow = memo(function EventRow({
   entry,
   patch,
   current,
   seekable,
   dim,
   compact,
-  onSeek,
+  onSeek: seekEntry,
   onSeekTime,
   onOpenMenu,
   children,
@@ -135,21 +144,18 @@ export function EventRow({
   seekable: boolean
   dim: boolean
   compact?: boolean
-  onSeek(): void
+  onSeek(entry: TimelineEntry): void
   onSeekTime(gameMs: number, kind?: FightMoment['kind']): void
-  onOpenMenu?(target: EventMenuTarget): void
+  onOpenMenu(entry: TimelineEntry, target: EventMenuTarget): void
   children?: ReactNode
 }) {
+  const onSeek = () => seekEntry(entry)
   const contextHandlers = {
     onContextMenu: (event: MouseEvent<HTMLLIElement>) => {
-      if (
-        !onOpenMenu ||
-        (event.target instanceof Element && event.target.closest('.event-discussion'))
-      )
-        return
+      if (event.target instanceof Element && event.target.closest('.event-discussion')) return
       event.preventDefault()
       event.stopPropagation()
-      onOpenMenu({
+      onOpenMenu(entry, {
         x: event.clientX,
         y: event.clientY,
         origin: event.currentTarget.querySelector('button'),
@@ -157,7 +163,6 @@ export function EventRow({
     },
     onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
       if (
-        !onOpenMenu ||
         (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) ||
         (event.target instanceof Element && event.target.closest('.event-discussion'))
       )
@@ -166,7 +171,7 @@ export function EventRow({
       event.stopPropagation()
       const origin = event.currentTarget.querySelector('button')
       const box = origin?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect()
-      onOpenMenu({ x: box.left, y: box.bottom, origin })
+      onOpenMenu(entry, { x: box.left, y: box.bottom, origin })
     },
   }
   if (compact) {
@@ -274,7 +279,7 @@ export function EventRow({
       </div>
     </li>
   )
-}
+})
 
 function Outcome({ won, lost, quiet }: { won: number; lost: number; quiet?: boolean }) {
   const kind = quiet ? 'quiet' : won > lost ? 'won' : lost > won ? 'lost' : 'traded'
@@ -546,13 +551,13 @@ function Matchup({ card }: { card: MatchupCard }) {
   )
 }
 
-export function CommentRow({
+export const CommentRow = memo(function CommentRow({
   comment,
   timeLabel,
   videoClock,
   current,
   viewer,
-  onSeek,
+  onSeek: seekComment,
   onEdit,
   onDelete,
   nested = false,
@@ -562,11 +567,12 @@ export function CommentRow({
   videoClock: boolean
   current: boolean
   viewer: 'owner' | 'coach'
-  onSeek(): void
-  onEdit?(): void
-  onDelete?(): void
+  onSeek(comment: ReviewComment): void
+  onEdit?(comment: ReviewComment): void
+  onDelete?(comment: ReviewComment): void
   nested?: boolean
 }) {
+  const onSeek = () => seekComment(comment)
   const kind = commentKinds.find((k) => k.kind === comment.kind)!
   const [asking, setAsking] = useState(false)
   const author = comment.mine
@@ -609,7 +615,7 @@ export function CommentRow({
                 className="icon-button"
                 aria-label="Edit comment"
                 title="Edit"
-                onClick={onEdit}
+                onClick={() => onEdit(comment)}
               >
                 <Pencil size={13} />
               </button>
@@ -629,7 +635,7 @@ export function CommentRow({
         {asking && onDelete && (
           <div className="comment-confirm" role="group" aria-label="Confirm delete">
             <span>Delete this comment for everyone?</span>
-            <button className="button danger button-small" onClick={onDelete}>
+            <button className="button danger button-small" onClick={() => onDelete(comment)}>
               Delete
             </button>
             <button className="button secondary button-small" onClick={() => setAsking(false)}>
@@ -643,32 +649,31 @@ export function CommentRow({
       </div>
     </li>
   )
-}
+})
 
-export function MomentRow({
-  note,
-  id,
+export const MomentRow = memo(function MomentRow({
+  moment,
   timeLabel,
   videoClock,
   current,
-  onSeek,
+  onSeek: seekMoment,
   onEdit,
   onDelete,
 }: {
-  id: string
-  note: string
+  moment: KeyMoment
   timeLabel: string
   videoClock: boolean
   current: boolean
-  onSeek(): void
-  onEdit?(): void
-  onDelete?(): void
+  onSeek(moment: KeyMoment): void
+  onEdit?(moment: KeyMoment): void
+  onDelete?(moment: KeyMoment): void
 }) {
+  const onSeek = () => seekMoment(moment)
   return (
     <li
       onClick={rowClick(onSeek)}
       className={`timeline-row kind-moment clickable ${current ? 'current' : ''}`}
-      data-item={id}
+      data-item={`moment-${moment.id}`}
     >
       <span className="timeline-time" title={videoClock ? 'Video time' : 'Game time'}>
         {timeLabel}
@@ -689,7 +694,7 @@ export function MomentRow({
                   className="icon-button"
                   aria-label="Edit note"
                   title="Edit note"
-                  onClick={onEdit}
+                  onClick={() => onEdit(moment)}
                 >
                   <Pencil size={13} />
                 </button>
@@ -699,7 +704,7 @@ export function MomentRow({
                   className="icon-button"
                   aria-label="Remove key moment"
                   title="Remove"
-                  onClick={onDelete}
+                  onClick={() => onDelete(moment)}
                 >
                   <Trash2 size={13} />
                 </button>
@@ -707,27 +712,28 @@ export function MomentRow({
             </span>
           )}
         </div>
-        {note && <p className="moment-note">{note}</p>}
+        {moment.note && <p className="moment-note">{moment.note}</p>}
       </div>
     </li>
   )
-}
+})
 
-export function CaptureRow({
+export const CaptureRow = memo(function CaptureRow({
   capture,
   repository,
   timeLabel,
   videoClock,
   current,
-  onOpen,
+  onOpen: openCapture,
 }: {
   capture: ReviewCapture
   repository: ReviewRepository
   timeLabel: string
   videoClock: boolean
   current: boolean
-  onOpen(): void
+  onOpen(capture: ReviewCapture): void
 }) {
+  const onOpen = () => openCapture(capture)
   const author = capture.role === 'owner' ? 'Player' : capture.author || 'Coach'
   return (
     <li
@@ -756,4 +762,4 @@ export function CaptureRow({
       </div>
     </li>
   )
-}
+})

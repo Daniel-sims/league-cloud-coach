@@ -432,3 +432,31 @@ it('comments as the owner-named guest without asking for a name', async () => {
     ),
   )
 })
+
+it('does not re-render the whole review as the playhead moves within one row', async () => {
+  const time = { seconds: 100 }
+  const player = fakePlayer(time)
+  const renderPlayer = vi.fn(player.render)
+  render(
+    <VideoReview
+      repository={repository('owner', {
+        matchId: null,
+        review: null,
+        syncedAt: null,
+        anchor: null,
+        comments: [comment({ videoMs: 50_000 }), comment({ id: 'c2', videoMs: 200_000 })],
+      })}
+      renderPlayer={renderPlayer}
+    />,
+  )
+  const row = (id: string) => document.querySelector(`[data-item="${id}"]`)
+  await waitFor(() => expect(row('c1')).toHaveClass('current'))
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  const before = renderPlayer.mock.calls.length
+  time.seconds = 110
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  expect(renderPlayer).toHaveBeenCalledTimes(before)
+  time.seconds = 201
+  await waitFor(() => expect(row('c2')).toHaveClass('current'))
+  expect(row('c1')).not.toHaveClass('current')
+})

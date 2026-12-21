@@ -108,6 +108,15 @@ export function createStreamHandler(deps: Dependencies) {
         })
         const { data: member, error: memberError } = await owner.rpc('is_library_owner')
         if (memberError || !member) throw new Failure(403, 'Library owner access required.')
+        // One of the caller's own recordings, without building the whole library.
+        const ownRecording = (column: 'id' | 'stream_video_id', value: string) =>
+          owner
+            .from('recordings')
+            .select('id,provider,stream_video_id')
+            .eq('owner_id', auth.user.id)
+            .eq('provider', 'stream')
+            .eq(column, value)
+            .maybeSingle()
         if (body.action === 'upload-sync') {
           const videos = await cloudflare(`?creator=${encodeURIComponent(auth.user.id)}&limit=1000`)
           if (!Array.isArray(videos))
@@ -165,11 +174,11 @@ export function createStreamHandler(deps: Dependencies) {
             throw new Failure(400, 'Set a title for this recording in Cloudflare first.')
           const imports = await rememberedImports(admin, auth.user.id)
           if (imports.has(body.videoId)) {
-            const { data: rows, error: listError } = await owner.rpc('list_recordings')
-            if (listError) throw new Failure(503, 'Could not check your library. Try again.')
-            const saved = rows?.find(
-              (row: { stream_video_id: string }) => row.stream_video_id === body.videoId,
+            const { data: saved, error: lookupError } = await ownRecording(
+              'stream_video_id',
+              body.videoId,
             )
+            if (lookupError) throw new Failure(503, 'Could not check your library. Try again.')
             return reply(
               saved
                 ? { state: 'ready', recordingId: saved.id }
@@ -194,11 +203,12 @@ export function createStreamHandler(deps: Dependencies) {
           let savedId = recordingId
           if (typeof savedId !== 'string') {
             // A library reconciliation request may have won the insertion race.
-            const { data: rows, error: listError } = await owner.rpc('list_recordings')
-            savedId = rows?.find(
-              (row: { stream_video_id: string }) => row.stream_video_id === body.videoId,
-            )?.id
-            if (listError || !savedId)
+            const { data: saved, error: lookupError } = await ownRecording(
+              'stream_video_id',
+              body.videoId,
+            )
+            savedId = saved?.id
+            if (lookupError || !savedId)
               throw new Failure(503, 'Could not confirm the library save. Try checking again.')
           }
           return reply({ state: 'ready', recordingId: savedId })
@@ -232,9 +242,8 @@ export function createStreamHandler(deps: Dependencies) {
           return reply({ ok: true })
         }
         if (typeof body.recordingId !== 'string') throw new Failure(400, 'Choose a recording.')
-        const { data: rows, error } = await owner.rpc('list_recordings')
-        const record = rows?.find((r: { id: string }) => r.id === body.recordingId)
-        if (error || !record || record.provider !== 'stream')
+        const { data: record, error } = await ownRecording('id', body.recordingId)
+        if (error || !record)
           throw new Failure(404, 'Recording unavailable.')
         id = record.stream_video_id
         if (body.action === 'delete') {

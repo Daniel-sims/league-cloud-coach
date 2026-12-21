@@ -8,6 +8,26 @@ const id = 'd'.repeat(32)
 const rpc = vi.fn()
 const ownerRpc = vi.fn()
 const getUser = vi.fn()
+// The caller's own rows, as row-level security would return them.
+let recordings: Record<string, string>[] = []
+const from = vi.fn(() => {
+  const filters: [string, string][] = []
+  const query = {
+    select: () => query,
+    eq: (column: string, value: string) => {
+      filters.push([column, value])
+      return query
+    },
+    maybeSingle: async () => ({
+      data:
+        recordings.find((r) =>
+          filters.every(([c, v]) => (c === 'owner_id' ? v === 'owner-id' : r[c] === v)),
+        ) ?? null,
+      error: null,
+    }),
+  }
+  return query
+})
 const provider = vi.fn()
 const env: Record<string, string> = {
   CLOUDFLARE_ACCOUNT_ID: 'e'.repeat(32),
@@ -22,7 +42,7 @@ const handler = createStreamHandler({
   createClient: (_url, key) =>
     (key === 'private-service-key'
       ? { rpc, auth: { getUser } }
-      : { rpc: ownerRpc }) as unknown as SupabaseClient,
+      : { rpc: ownerRpc, from }) as unknown as SupabaseClient,
 })
 const request = (body: unknown, jwt?: string) =>
   handler(
@@ -34,6 +54,7 @@ const request = (body: unknown, jwt?: string) =>
   )
 beforeEach(() => {
   vi.clearAllMocks()
+  recordings = []
   rpc.mockResolvedValue({
     data: [
       {
@@ -148,13 +169,11 @@ it('stores verified owner identity, never a caller-supplied owner', async () => 
 describe('delete', () => {
   const recording = { id: 'rec-1', provider: 'stream', stream_video_id: id }
   function setup(options: { shared?: boolean; creator?: string; lookup?: number; remove?: number }) {
-    ownerRpc.mockImplementation(async (name: string) =>
-      name === 'list_recordings'
-        ? { data: [recording], error: null }
-        : name === 'remove_recording'
-          ? { data: null, error: null }
-          : { data: true, error: null },
-    )
+    recordings = [recording]
+    ownerRpc.mockImplementation(async (name: string) => ({
+      data: name === 'remove_recording' ? null : true,
+      error: null,
+    }))
     rpc.mockResolvedValue({ data: options.shared ?? false, error: null })
     provider.mockImplementation(async (_url: string, init?: RequestInit) =>
       init?.method === 'DELETE'
@@ -350,10 +369,7 @@ it('confirms the saved recording when background recovery wins a concurrent impo
       ? { data: [], error: null }
       : { data: null, error: { code: '23505' } },
   )
-  ownerRpc.mockImplementation(async (name) => ({
-    data: name === 'is_library_owner' ? true : [{ id: 'saved-id', stream_video_id: id }],
-    error: null,
-  }))
+  recordings = [{ id: 'saved-id', provider: 'stream', stream_video_id: id }]
   const response = await request({ action: 'upload-status', videoId: id }, 'valid-jwt')
   expect(await response.json()).toEqual({ state: 'ready', recordingId: 'saved-id' })
 })
@@ -365,10 +381,7 @@ it('requires a verified enabled owner before listing uploads for reconciliation'
 })
 
 it('returns a private thumbnail only for an owned library recording', async () => {
-  ownerRpc.mockImplementation(async (name) => ({
-    data: name === 'is_library_owner' ? true : [{ id: 'owned', provider: 'stream', stream_video_id: id }],
-    error: null,
-  }))
+  recordings = [{ id: 'owned', provider: 'stream', stream_video_id: id }]
   const response = await request({ action: 'thumbnail', recordingId: 'owned' }, 'valid-jwt')
   expect(response.status).toBe(200)
   const result = await response.json()
@@ -380,6 +393,8 @@ it('returns a private thumbnail only for an owned library recording', async () =
   const claims = JSON.parse(provider.mock.calls[1][1].body)
   expect(claims.downloadable).toBe(false)
   expect(claims.exp).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 300)
+  // Looks up the one recording rather than building the whole library.
+  expect(ownerRpc).not.toHaveBeenCalledWith('list_recordings')
   provider.mockClear()
   expect((await request({ action: 'thumbnail', recordingId: 'other-owner' }, 'valid-jwt')).status).toBe(404)
   expect(provider).not.toHaveBeenCalled()
@@ -387,10 +402,7 @@ it('returns a private thumbnail only for an owned library recording', async () =
 })
 
 it('samples the thumbnail a fifth of the way in once the duration is known', async () => {
-  ownerRpc.mockImplementation(async (name) => ({
-    data: name === 'is_library_owner' ? true : [{ id: 'owned', provider: 'stream', stream_video_id: id }],
-    error: null,
-  }))
+  recordings = [{ id: 'owned', provider: 'stream', stream_video_id: id }]
   provider.mockImplementation(
     async (url: string) =>
       new Response(

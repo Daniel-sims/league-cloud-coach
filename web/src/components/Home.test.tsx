@@ -163,3 +163,18 @@ it('stays on Home when you click one of your own accounts in a scoreboard', asyn
   expect(window.location.hash).toBe('#/home')
   expect(screen.getByLabelText('League account')).toHaveValue('one')
 })
+
+it('follows the server’s page size and leaves the list alone when a page saved nothing', async () => {
+  const repo = repository()
+  repo.sync = vi
+    .fn()
+    .mockResolvedValueOnce({ nextStart: 11, hasMore: true, saved: 10 })
+    .mockResolvedValueOnce({ nextStart: 20, hasMore: true, saved: 0 })
+  render(<Home ownerId="owner" repository={repo} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Refresh match history' }))
+  await waitFor(() => expect(repo.sync).toHaveBeenCalledTimes(2))
+  await screen.findByRole('button', { name: 'Refresh match history' })
+  expect(vi.mocked(repo.sync).mock.calls.map((c) => c[1])).toEqual([0, 11])
+  // Once on opening, once for the page that saved games.
+  expect(repo.matches).toHaveBeenCalledTimes(2)
+})

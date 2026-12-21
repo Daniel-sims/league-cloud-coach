@@ -11,7 +11,7 @@ do $$ begin
   if has_table_privilege('anon','public.league_profiles','select') or has_table_privilege('authenticated','public.league_profiles','select') then raise exception 'Profile direct-read leak'; end if;
   if has_table_privilege('anon','public.league_matches','select') or has_table_privilege('authenticated','public.league_matches','insert') then raise exception 'Match access leak'; end if;
   if has_function_privilege('anon','public.list_league_profiles()','execute') or has_function_privilege('anon','public.list_league_matches(uuid,text[],integer)','execute') then raise exception 'Anonymous RPC leak'; end if;
-  if has_function_privilege('authenticated','public.claim_league_sync(uuid,uuid)','execute') or has_function_privilege('authenticated','public.reserve_riot_request()','execute') or has_function_privilege('authenticated','public.complete_league_sync(uuid,uuid,integer)','execute') then raise exception 'Service RPC leak'; end if;
+  if has_function_privilege('authenticated','public.claim_league_sync(uuid,uuid)','execute') or has_function_privilege('authenticated','public.reserve_riot_request(text)','execute') or has_function_privilege('authenticated','public.complete_league_sync(uuid,uuid,integer)','execute') then raise exception 'Service RPC leak'; end if;
 end; $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
@@ -38,6 +38,24 @@ do $$ begin
   perform public.complete_league_sync('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',20);
   perform public.complete_league_sync('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',5);
   if (select history_cursor from public.league_profiles where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') <> 20 then raise exception 'Cursor regressed'; end if;
+end; $$;
+-- Riot pacing: a whole scoreboard goes at once, a long queue is spaced out and
+-- finally refused, and one host never holds up another.
+do $$ declare i integer; w integer; last integer := 0; begin
+  for i in 1..12 loop
+    if public.reserve_riot_request('k:euw1') <> 0 then raise exception 'Burst call % had to wait', i; end if;
+  end loop;
+  w := public.reserve_riot_request('k:euw1');
+  if w not between 1000 and 1400 then raise exception 'Sustained rate wrong: %', w; end if;
+  if public.reserve_riot_request('k:europe') <> 0 then raise exception 'Hosts share a budget'; end if;
+  for i in 1..30 loop
+    w := public.reserve_riot_request('k:euw1');
+    exit when w = -1;
+    if w <= last or w > 20000 then raise exception 'Queue out of order: % after %', w, last; end if;
+    last := w;
+  end loop;
+  if w <> -1 then raise exception 'Queue never refuses'; end if;
+  if public.reserve_riot_request() <> 0 then raise exception 'Default bucket missing'; end if;
 end; $$;
 update public.owner_memberships set enabled = false where user_id = '11111111-1111-4111-8111-111111111111';
 set local role authenticated;

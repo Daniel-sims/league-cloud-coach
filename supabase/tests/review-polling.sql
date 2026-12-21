@@ -6,8 +6,8 @@ insert into auth.users(id) values ('51111111-1111-4111-8111-111111111111'), ('52
 insert into public.owner_memberships(user_id) select id from auth.users
   where id in ('51111111-1111-4111-8111-111111111111', '52222222-2222-4222-8222-222222222222');
 do $$ begin
-  if has_function_privilege('authenticated', 'coach_private.review_since(jsonb,text)', 'execute')
-    or has_function_privilege('anon', 'coach_private.review_since(jsonb,text)', 'execute') then
+  if has_function_privilege('authenticated', 'coach_private.review_since_json(uuid,boolean,text,text)', 'execute')
+    or has_function_privilege('anon', 'coach_private.review_since_json(uuid,boolean,text,text)', 'execute') then
     raise exception 'Private helper exposed';
   end if;
 end $$;
@@ -52,6 +52,40 @@ do $$ declare v jsonb; v_version text; begin
   -- Same answer as the original RPC apart from the version.
   if (public.get_recording_review_since(current_setting('test.recording')::uuid) - 'reviewVersion')
     <> public.get_recording_review(current_setting('test.recording')::uuid) then raise exception 'Payload differs from get_recording_review'; end if;
+end $$;
+
+-- One live call carries the review, captures and notes, with the same versioning.
+do $$ declare v jsonb; v_id uuid := current_setting('test.recording')::uuid; begin
+  perform public.save_recording_notes(v_id, 'Owner draft', 0, false);
+  v := public.get_recording_live(v_id);
+  if v - 'captures' - 'notes' <> public.get_recording_review_since(v_id) then raise exception 'Live review differs: %', v; end if;
+  if v->'notes' <> public.get_recording_notes(v_id) or v->'notes'->'draft'->>'body' <> 'Owner draft' then raise exception 'Live notes differ: %', v; end if;
+  if v->'captures' <> public.list_recording_captures(v_id) then raise exception 'Live captures differ: %', v; end if;
+  v := public.get_recording_live(v_id, v->>'reviewVersion');
+  if v ? 'review' or not (v->>'reviewUnchanged')::boolean then raise exception 'Live payload resent'; end if;
+  if has_function_privilege('anon', 'public.get_recording_live(uuid,text)', 'execute') then raise exception 'Anonymous owner live'; end if;
+end $$;
+reset role;
+set local role anon;
+do $$ declare v jsonb; begin
+  v := public.get_shared_live(current_setting('test.token'), repeat('c', 64));
+  if v->'review' is null or v->'notes' <> public.get_shared_notes(current_setting('test.token'), repeat('c', 64)) then raise exception 'Shared live wrong: %', v; end if;
+  if v::text like '%Owner draft%' then raise exception 'Owner draft leaked to a guest'; end if;
+  if public.get_shared_live(repeat('0', 64), repeat('c', 64)) is not null then raise exception 'Unknown link has live data'; end if;
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '52222222-2222-4222-8222-222222222222', true);
+do $$ begin
+  perform public.get_recording_live(current_setting('test.recording')::uuid); raise exception 'Cross-owner live read';
+exception when insufficient_privilege then null; end $$;
+-- The stream function reads one recording directly as the caller.
+do $$ begin
+  if exists(select 1 from public.recordings where id = current_setting('test.recording')::uuid) then raise exception 'Cross-owner recording read'; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '51111111-1111-4111-8111-111111111111', true);
+do $$ begin
+  if not exists(select 1 from public.recordings where id = current_setting('test.recording')::uuid) then raise exception 'Own recording unreadable'; end if;
 end $$;
 
 -- Library: the stored timeline names both champions without a synced match.
@@ -114,6 +148,7 @@ select public.revoke_recording_share(:'recording'::uuid);
 reset role;
 set local role anon;
 do $$ begin
-  if public.get_shared_review_since(current_setting('test.token'), repeat('c', 64)) is not null then raise exception 'Revoked link still polls'; end if;
+  if public.get_shared_review_since(current_setting('test.token'), repeat('c', 64)) is not null
+    or public.get_shared_live(current_setting('test.token'), repeat('c', 64)) is not null then raise exception 'Revoked link still polls'; end if;
 end $$;
 rollback;

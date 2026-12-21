@@ -1,6 +1,34 @@
 # League Cloud Coach: current project state
 
-Last reviewed: 18 December 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
+Last reviewed: 21 December 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
+
+## Fewer, cheaper requests and renders
+
+Migration `202612210001`, the `riot` and `stream` functions, and the frontend.
+
+- **Riot pacing**: `reserve_riot_request(p_bucket)` keeps one budget per key
+  digest and Riot host. Each allows 12 calls at once, then one per 1.4 s (at most
+  97 in two minutes), and refuses waits over 20 s. The old single queue spaced
+  every call and refused the last players of a ten-player scoreboard, whose
+  ranks showed as "—". The limits assume Riot's standard 20/s and 100/2 min.
+- **Sync** lists 20 games per call, checks which are saved in one query, and
+  downloads up to 10 in parallel. `nextStart` stops at the first game left over
+  and `saved` says how many were stored; clients must follow `nextStart`, not
+  assume a page size.
+- **Review polling**: `get_recording_live` / `get_shared_live` return the review,
+  capture list and notes in one call every 8 s (`ReviewRepository.onNotes` hands
+  the notes to the notebook, dropping any a save has overtaken). The payload's
+  fingerprint is the stored column `recording_timelines.review_version`. The
+  `_since` RPCs remain for tabs opened before this release.
+- **Rendering**: the playhead is a small store (`lib/playhead.ts`), not
+  `VideoReview` state. Timeline rows are memoised: pass them `useStable` handlers.
+- **Stream** looks up a single recording for thumbnails and leases instead of
+  running `list_recordings`.
+- **Browser**: an unchanged match history keeps its array and isn't rewritten to
+  IndexedDB; a video opens from the cached library first; hls.js loads alongside
+  the lease; upload polling pauses in hidden tabs and reloads the library only
+  when an upload finishes; Play syncs only the account seen in game; Settings and
+  Upload load on demand.
 
 ## Review page always maximised; Stream autoplay
 

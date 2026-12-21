@@ -73,3 +73,14 @@ it('shares one refresh between simultaneous callers', async () => {
   await Promise.all([cachedMatches('profile-d', s.fetch), cachedMatches('profile-d', s.fetch)])
   expect(s.fetch).toHaveBeenCalledTimes(1)
 })
+
+it('keeps the same list, and rewrites nothing, when the server has no changes', async () => {
+  const s = server()
+  s.write(game('A', 1))
+  s.write(game('B', 2))
+  const first = await cachedMatches('profile-e', s.fetch)
+  // The rewound cursor re-sends both games; they are already held.
+  expect(await cachedMatches('profile-e', s.fetch)).toBe(first)
+  s.write({ ...game('B', 2), queueId: 420 } as LeagueMatch)
+  expect(await cachedMatches('profile-e', s.fetch)).not.toBe(first)
+})
