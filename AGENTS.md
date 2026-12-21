@@ -54,9 +54,9 @@ Help a League player share full game recordings with a coach and eventually revi
 | `web/e2e/` | Chrome/Chromium UI and simulated cloud-contract tests |
 | `supabase/migrations/` | Append-only PostgreSQL schema/permission changes |
 | `supabase/tests/` | Disposable-database ownership/security checks |
-| `.github/workflows/cloud-coach-web.yml` | Tests first, then builds/deploys GitHub Pages |
+| `.github/workflows/cloud-coach-web.yml` | Tests first, then deploys Cloudflare Pages, then the old-address redirect (`web/redirect/`) to GitHub Pages |
 
-This is a static React/TypeScript/Vite client, not a Next.js application. GitHub Pages runs no server handlers. Supabase RPCs implement library/share operations; `supabase/functions/stream/` handles verified owner actions and private playback leases. Video bytes come directly from YouTube or Cloudflare. The upload backend provisions one-time TUS destinations; video bytes upload directly to Cloudflare. There is no object-storage bucket. Stream backend secrets and deployment are configured; inspect current handoff for frontend publication and actual playback verification.
+This is a static React/TypeScript/Vite client, not a Next.js application. Cloudflare Pages serves static files only here; no server handlers. Supabase RPCs implement library/share operations; `supabase/functions/stream/` handles verified owner actions and private playback leases. Video bytes come directly from YouTube or Cloudflare. The upload backend provisions one-time TUS destinations; video bytes upload directly to Cloudflare. There is no object-storage bucket. Stream backend secrets and deployment are configured; inspect current handoff for frontend publication and actual playback verification.
 
 ## Data and access rules
 

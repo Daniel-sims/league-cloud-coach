@@ -197,9 +197,9 @@ the `stream` function and the frontend deploy together.
   (this was the long-failing `running notes` browser test).
 - Home, Summoners, Play (formerly Blocks) and Connected apps load lazily; `league.css` stays eager.
 
-Not code-fixable: the Supabase session sits in localStorage on
-`daniel-sims.github.io`, which every Pages site under that account shares. A
-custom domain would isolate it.
+The Supabase session sits in localStorage on the app's own
+`league-cloud-coach.pages.dev` origin, no longer on the shared
+`daniel-sims.github.io` one.
 
 ## Reviews always open without the sidebar
 
@@ -847,13 +847,13 @@ Verification before rollout: 61 unit/component/handler tests, eight browser cont
 
 ## Product and deployment
 
-- Live app: https://daniel-sims.github.io/league-cloud-coach/
-- Standalone source: https://github.com/Daniel-sims/league-cloud-coach (`main`). It is a public, web-only repository for free GitHub Pages hosting.
+- Live app: https://league-cloud-coach.pages.dev/ (Cloudflare Pages project `league-cloud-coach`). The old https://daniel-sims.github.io/league-cloud-coach/ serves only `web/redirect/`, which forwards links with their hash.
+- Standalone source: https://github.com/Daniel-sims/league-cloud-coach (`main`). It is a public, web-only repository.
 - Supabase project ref: `qxzjulhpgcnwkihnfdqu`, region `eu-west-2`, PostgreSQL 17. Project refs and URLs are public configuration, not credentials.
 - Supabase API URL: `https://qxzjulhpgcnwkihnfdqu.supabase.co`.
 - Google callback: `https://qxzjulhpgcnwkihnfdqu.supabase.co/auth/v1/callback`.
-- Production base path: `/league-cloud-coach/`. Local dev defaults to `/` at `http://127.0.0.1:5173/`.
-- GitHub Pages uses `.github/workflows/cloud-coach-web.yml`, not a manually committed build branch.
+- Production base path: `/`. Local dev uses `/` at `http://127.0.0.1:5173/`.
+- `.github/workflows/cloud-coach-web.yml` deploys Cloudflare Pages by direct upload, using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
 - `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are configured as repository variables. Google credentials live in Supabase's provider settings. Read `web/.env.example` for local variable names; do not copy secret values into this file.
 
 The hosted database, auth redirects, Google provider, and owner membership are configured. The user confirmed successful Google sign-in; one verified Google account was explicitly granted owner access. Other accounts do not automatically receive a library. Do not recreate the project, bootstrap another owner, or rotate credentials merely because a new session has started.

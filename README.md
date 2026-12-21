@@ -4,7 +4,7 @@ A static web app for League match history, player statistics, a personal recordi
 
 **Deployment status:** The Stream migration and backend function are deployed, with Cloudflare credentials stored in backend secrets. See [current project state](docs/PROJECT_STATE.md) for frontend publication and live acceptance status before configuring or publishing.
 
-Live app: [League Cloud Coach](https://daniel-sims.github.io/league-cloud-coach/). Source: [Daniel-sims/league-cloud-coach](https://github.com/Daniel-sims/league-cloud-coach).
+Live app: [League Cloud Coach](https://league-cloud-coach.pages.dev/). Source: [Daniel-sims/league-cloud-coach](https://github.com/Daniel-sims/league-cloud-coach).
 
 ## Intent and product scope
 
@@ -96,13 +96,13 @@ The current manual flow is **YouTube Studio upload as Unlisted → Add video in 
 
 ### Service and cost decisions
 
-Use GitHub Pages for the static frontend and Supabase for identity/private metadata plus a Stream Edge Function. Cloudflare Stream is an optional paid video provider; existing YouTube recordings remain supported. Stream currently charges $5/month per 1,000 stored minutes of capacity, bought in blocks, plus $1 per 1,000 delivered minutes. Recheck [provider pricing](https://developers.cloudflare.com/stream/pricing/) before purchase. Expiring/removing a share does not delete hosted media or stop storage charges.
+Use Cloudflare Pages for the static frontend and Supabase for identity/private metadata plus a Stream Edge Function. Cloudflare Stream is an optional paid video provider; existing YouTube recordings remain supported. Stream currently charges $5/month per 1,000 stored minutes of capacity, bought in blocks, plus $1 per 1,000 delivered minutes. Recheck [provider pricing](https://developers.cloudflare.com/stream/pricing/) before purchase. Expiring/removing a share does not delete hosted media or stop storage charges.
 
 ## Architecture and privacy
 
 | Component | Responsibility |
 |---|---|
-| React + TypeScript + Vite | Browser UI and hash routing compatible with GitHub Pages |
+| React + TypeScript + Vite | Browser UI and hash routing on static hosting |
 | Supabase Auth | Google login with PKCE; no YouTube upload grant |
 | Supabase PostgreSQL 17 | Private owner memberships, recording metadata, and hashed share capabilities |
 | Narrow database RPCs | Owner mutations and minimal anonymous share resolution |
@@ -111,7 +111,7 @@ Use GitHub Pages for the static frontend and Supabase for identity/private metad
 | Supabase `riot` Edge Function | Verify owner JWT/membership, resolve Riot accounts, refresh current ranks and cache completed matches |
 | GitHub Actions + Pages | Verification, configured production build, and static deployment |
 
-Video files never pass through our website/backend. GitHub Pages has no server handlers. The `stream` Supabase Edge Function returns short-lived playback authorization; Cloudflare delivers the media. There are no video-storage buckets. Owner libraries are protected by database permissions and row-level security; anonymous viewers can resolve a valid capability but cannot list libraries or edit records.
+Video files never pass through our website/backend. The static host has no server handlers. The `stream` Supabase Edge Function returns short-lived playback authorization; Cloudflare delivers the media. There are no video-storage buckets. Owner libraries are protected by database permissions and row-level security; anonymous viewers can resolve a valid capability but cannot list libraries or edit records.
 
 YouTube recordings use unlisted sharing. Anyone with a YouTube URL can watch or forward it. Replacing/revoking an app link does not stop an already loaded player or invalidate that YouTube URL. The owner must change visibility or delete the video in YouTube Studio to stop access to the actual media.
 
@@ -258,10 +258,10 @@ The migration creates a private recording library, owner memberships, and hashed
 ## 2. Configure Google sign-in
 
 1. In Google Cloud, create an OAuth client of type **Web application** and configure its consent screen. If the app is in Testing, add your Google account as a test user.
-2. Add `http://127.0.0.1:5173` and your production site's origin as authorised JavaScript origins. GitHub project paths are not part of an origin.
+2. Add `http://127.0.0.1:5173` and your production site's origin as authorised JavaScript origins.
 3. Add `https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback` as the authorised Google redirect URI.
 4. In Supabase Authentication → Sign In / Providers → Google, enable Google and enter that client ID and client secret. Request basic identity scopes only. No YouTube scopes are required.
-5. In Supabase Authentication → URL Configuration, set Site URL to your production base URL, such as `https://YOUR_USERNAME.github.io/league-cloud-coach/`. Add that **exact URL** and `http://127.0.0.1:5173/` as allowed redirect URLs. If using a different local port, add its exact origin/base URL too.
+5. In Supabase Authentication → URL Configuration, set Site URL to your production base URL, such as `https://YOUR_PROJECT.pages.dev/`. Add that **exact URL** and `http://127.0.0.1:5173/` as allowed redirect URLs. If using a different local port, add its exact origin/base URL too.
 
 Copy [.env.example](web/.env.example) to `web/.env.local` and fill in the project URL and **publishable** key from the Supabase project connection/API settings. A legacy `anon` key also works. Never use the `service_role` or `sb_secret_…` key in frontend configuration.
 
@@ -273,7 +273,7 @@ VITE_BASE_PATH=/
 
 Restart the dev server. Sign in using Google in the same browser that initiated the flow (PKCE). The app should show that your account is signed in but not yet granted access.
 
-If Google reports `redirect_uri_mismatch`, check the exact Supabase callback under the Google client's **Authorised redirect URIs**. The GitHub Pages origin belongs in the separate **Authorised JavaScript origins** field.
+If Google reports `redirect_uri_mismatch`, check the exact Supabase callback under the Google client's **Authorised redirect URIs**. The site's origin belongs in the separate **Authorised JavaScript origins** field.
 
 If the app returns a Google connection error and Supabase's auth logs show `invalid_client` during code exchange, replace the provider's secret with the full secret from the **same** Google OAuth client as the configured client ID. A masked value such as `****abcd` is not usable. If Google no longer shows the full value, add a new client secret, copy it immediately into Supabase's Google provider settings, and save. Never put it in frontend configuration or share it in chat.
 
@@ -305,26 +305,25 @@ Creating a replacement watch link invalidates the old app link. Raw capabilities
 
 Revoking a share or removing a recording stops new requests to its app watch page. It does not stop already loaded players or revoke YouTube URLs. To stop video access itself, set the YouTube video to Private or delete it in Studio. Removing from the library never deletes the original video.
 
-## 5. Deploy to GitHub Pages
+## 5. Deploy to Cloudflare Pages
 
 The repository includes [the workflow](.github/workflows/cloud-coach-web.yml). It tests the frontend and database permissions before deploying `web/dist`. Native Swift builds are unaffected.
 
-1. Push this repository to the intended GitHub repository. Keep any unrelated local/native source private unless you intentionally choose to publish it. A public GitHub Pages site does not itself require publishing personal recording data; those records stay in Supabase.
-2. In Settings → Pages, select **GitHub Actions** as the source. Availability for private repositories depends on your GitHub plan. A dedicated public repository containing only `web/`, `supabase/`, and the workflow is an option for a free account.
+1. Push this repository to the intended GitHub repository. Keep any unrelated local/native source private unless you intentionally choose to publish it. Personal recording data stays in Supabase, not in the repository.
+2. Create a Cloudflare Pages project (`npx wrangler pages project create NAME --production-branch main --force`; `--force` keeps it on Pages rather than Workers) and put its name in the workflow and its address in `web/redirect/index.html`. Add the repository **secrets** `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit only) and `CLOUDFLARE_ACCOUNT_ID`. The `redirect` job forwards links from the previous GitHub Pages address and needs Settings → Pages set to **GitHub Actions**; delete that job if you have no old address.
 3. Under Settings → Secrets and variables → Actions → **Variables**, set:
 
    | Variable                        | Value                                                                                                |
    | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
    | `VITE_SUPABASE_URL`             | Supabase project URL                                                                                 |
    | `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key or legacy anon key                                                                   |
-   | `VITE_BASE_PATH`                | Optional; defaults to `/REPOSITORY_NAME/`. Set `/` for an account Pages repository or custom domain. |
 
 4. Ensure the production base URL is present in Supabase's redirect allowlist (step 2).
-5. Push to `main` or `master`, or run the Cloud Coach web workflow manually. A pull request runs checks without deployment. Deployment stays skipped until both Supabase variables are present. The deploy job rejects invalid configuration and secret keys rather than publishing a disconnected app.
+5. Push to `main`, or run the Cloud Coach web workflow manually on `main`. A pull request runs checks without deployment. Deployment stays skipped until both Supabase variables are present. The deploy job rejects invalid configuration and secret keys rather than publishing a disconnected app.
 
 For a separate web-only repository, copy the directory structure unchanged, include the root `.gitignore`, and retain the workflow paths. Do not include `.env.local`, local app data, or recordings.
 
-Hash routing makes URLs such as `https://YOUR_USERNAME.github.io/league-cloud-coach/#/watch/TOKEN` work on direct load and refresh. Do not configure a server-side SPA router or change links to history routes without providing a fallback host.
+Hash routing makes URLs such as `https://YOUR_PROJECT.pages.dev/#/watch/TOKEN` work on direct load and refresh. Do not configure a server-side SPA router or change links to history routes without providing a fallback host.
 
 ## Verification
 
