@@ -364,3 +364,31 @@ test('learning objectives group in-game and post-game panels in both themes and 
     .toBe(true)
   await page.screenshot({ path: testInfo.outputPath('objectives-mobile.png'), fullPage: true })
 })
+
+test('wins, losses and hovered rows stay distinct in both themes', async ({
+  context,
+  page,
+}, testInfo) => {
+  await setup(context)
+  for (const theme of ['light', 'dark']) {
+    await page.goto('/#/home')
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme)
+    const [win, loss] = theme === 'light' ? ['#1a5fa6', '#b2221c'] : ['#78b9fa', '#ff9083']
+    const rgb = (hex: string) =>
+      `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`
+    const lost = page.locator('.league-match.loss').first()
+    const won = page.locator('.league-match.win').first()
+    await expect(won.locator('.league-match-result > strong')).toHaveCSS('color', rgb(win))
+    await expect(lost.locator('.league-match-result > strong')).toHaveCSS('color', rgb(loss))
+    const background = (row: typeof lost) =>
+      row.locator('.league-match-toggle').evaluate((e) => getComputedStyle(e).backgroundColor)
+    await won.locator('.league-match-toggle').hover()
+    const wonHover = await background(won)
+    await lost.locator('.league-match-toggle').hover()
+    const lostHover = await background(lost)
+    // A hovered row is a translucent tint of its own result, never a shared solid.
+    expect(wonHover).not.toBe(lostHover)
+    expect(lostHover).toMatch(/\/ 0?\.1\)|, 0?\.1\)/)
+    await page.screenshot({ path: testInfo.outputPath(`results-${theme}.png`), fullPage: true })
+  }
+})

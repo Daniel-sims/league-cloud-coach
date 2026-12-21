@@ -227,12 +227,12 @@ select:focus-visible {
   border-radius: 4px;
 }
 .league-result.win {
-  background: #e5ede6;
-  color: var(--green);
+  background: color-mix(in srgb, var(--win) 18%, transparent);
+  color: var(--win);
 }
 .league-result.loss {
-  background: #f4e6e2;
-  color: var(--danger);
+  background: color-mix(in srgb, var(--loss) 18%, transparent);
+  color: var(--loss);
 }
 .league-result.remake {
   background: #eeede7;
@@ -305,12 +305,6 @@ select:focus-visible {
   border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--line);
 }
-.league-match.win {
-  border-left-color: #718e77;
-}
-.league-match.loss {
-  border-left-color: #bd8d81;
-}
 .league-match-toggle {
   display: grid;
   grid-template-columns: 1fr 1.3fr 0.9fr 1.1fr 0.8fr 24px;
@@ -319,9 +313,6 @@ select:focus-visible {
   padding: 20px;
   width: 100%;
   text-align: left;
-}
-.league-match-toggle:hover {
-  background: #f6f5ef;
 }
 .league-match-result,
 .league-match-stat,
@@ -339,10 +330,10 @@ select:focus-visible {
   font-size: 10px;
 }
 .league-match.win .league-match-result > strong {
-  color: var(--green);
+  color: var(--win);
 }
 .league-match.loss .league-match-result > strong {
-  color: var(--danger);
+  color: var(--loss);
 }
 .league-match-champion,
 .league-opponent {
@@ -722,10 +713,10 @@ select:focus-visible {
   stroke-width: 9;
 }
 .league-donut .loss {
-  stroke: color-mix(in srgb, var(--danger) 70%, transparent);
+  stroke: var(--loss);
 }
 .league-donut .win {
-  stroke: var(--green);
+  stroke: var(--win);
 }
 .league-donut text {
   fill: var(--ink);
@@ -803,12 +794,12 @@ select:focus-visible {
   border-left-width: 4px;
 }
 .league-match.win {
-  background: color-mix(in srgb, var(--green) 8%, transparent);
-  border-left-color: var(--green);
+  background: color-mix(in srgb, var(--win) 12%, transparent);
+  border-left-color: var(--win);
 }
 .league-match.loss {
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
-  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--loss) 12%, transparent);
+  border-left-color: var(--loss);
 }
 .league-match-toggle {
   grid-template-columns: 92px minmax(170px, 1fr) 118px auto 44px 20px;
@@ -817,6 +808,13 @@ select:focus-visible {
 }
 .league-match-toggle:hover {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+/* Hover deepens the row's own result colour, so a loss never reads as a win. */
+.league-match.win .league-match-toggle:hover {
+  background: color-mix(in srgb, var(--win) 10%, transparent);
+}
+.league-match.loss .league-match-toggle:hover {
+  background: color-mix(in srgb, var(--loss) 10%, transparent);
 }
 .league-match-result {
   gap: 3px;
@@ -932,16 +930,16 @@ select:focus-visible {
   border-left: 3px solid var(--line);
 }
 .league-team.win {
-  border-left-color: var(--green);
+  border-left-color: var(--win);
 }
 .league-team.loss {
-  border-left-color: var(--danger);
+  border-left-color: var(--loss);
 }
 .league-team.win .league-team-heading strong {
-  color: var(--green);
+  color: var(--win);
 }
 .league-team.loss .league-team-heading strong {
-  color: var(--danger);
+  color: var(--loss);
 }
 .league-team-heading {
   background: color-mix(in srgb, var(--ink) 4%, transparent);

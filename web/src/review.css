@@ -1015,10 +1015,10 @@
   font-variant-numeric: tabular-nums;
 }
 .attach-result.win {
-  color: var(--green);
+  color: var(--win);
 }
 .attach-result.loss {
-  color: var(--danger);
+  color: var(--loss);
 }
 
 .review-container {

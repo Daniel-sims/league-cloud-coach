@@ -65,6 +65,8 @@
   --gold: #c6ab70;
   --green: #a0c0a4;
   --danger: #e7a99a;
+  --win: #78b9fa;
+  --loss: #ff9083;
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8b2a3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 [data-theme='dark'] .sidebar {
@@ -190,17 +192,11 @@
 [data-theme='dark'] :is(.league-history-record, .league-team-heading) {
   background: var(--surface);
 }
-[data-theme='dark'] :is(.league-champion-choice:hover, .league-match-toggle:hover) {
+[data-theme='dark'] .league-champion-choice:hover {
   background: #2c362d;
 }
 [data-theme='dark'] .league-focused-player {
   background: #393727;
-}
-[data-theme='dark'] .league-result.win {
-  background: #304332;
-}
-[data-theme='dark'] .league-result.loss {
-  background: #4a3029;
 }
 [data-theme='dark'] .league-result.remake {
   background: #343c30;

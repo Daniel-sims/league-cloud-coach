@@ -618,10 +618,10 @@
   box-shadow: inset 3px 0 0 var(--result);
 }
 .session-games li.win {
-  --result: #4f8a64;
+  --result: var(--win);
 }
 .session-games li.loss {
-  --result: #b5584a;
+  --result: var(--loss);
 }
 .session-games li .champion-icon {
   border-radius: 7px;
@@ -705,15 +705,15 @@
   flex-direction: column;
   gap: 14px;
   padding: 14px 16px;
-  background: color-mix(in srgb, var(--result) 7%, var(--paper));
+  background: color-mix(in srgb, var(--result) 12%, var(--paper));
   border-bottom: 1px solid var(--line, #e2e4d9);
   box-shadow: inset 3px 0 0 var(--result);
 }
 .game-card.win {
-  --result: #4f8a64;
+  --result: var(--win);
 }
 .game-card.loss {
-  --result: #b5584a;
+  --result: var(--loss);
 }
 .game-card-top {
   display: flex;

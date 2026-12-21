@@ -973,3 +973,7 @@ moments no longer show timestamps (the time stays in each button's accessible na
 ## No sidebar in a review
 
 The review screen never shows the sidebar or its toggle; use the back arrow to return to the library.
+
+## Win and loss colours
+
+Game results use `--win` (blue) and `--loss` (red), set per theme, never the brand `--green` or `--danger`. Hovering a match row deepens its own result tint instead of painting a shared colour.

@@ -12,6 +12,9 @@
   --paper: #fffefa;
   --green: #334b3e;
   --danger: #a14336;
+  /* Game results only. Kept apart from the brand green and from hover greys. */
+  --win: #1a5fa6;
+  --loss: #b2221c;
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a8079' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 * {
@@ -2604,10 +2607,10 @@ strong {
   cursor: default;
 }
 .pick-row.win {
-  border-left-color: #4f8a64;
+  border-left-color: var(--win);
 }
 .pick-row.loss {
-  border-left-color: #b5584a;
+  border-left-color: var(--loss);
 }
 .pick-row.remake {
   border-left-color: #8d9287;
@@ -2693,10 +2696,10 @@ strong {
   font-weight: 500;
 }
 .recording-game-outcome.victory {
-  color: var(--green);
+  color: var(--win);
 }
 .recording-game-outcome.defeat {
-  color: var(--danger);
+  color: var(--loss);
 }
 @media (max-width: 600px) {
   .recording-game-queue {
