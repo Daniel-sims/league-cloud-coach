@@ -29,6 +29,7 @@ type Fixture = {
   }[]
   member: boolean
   shared: boolean
+  guests?: string[]
   /** The recording's game clock isn't synced, so sharing is blocked. */
   unsynced?: boolean
   uploadState?: 'uploading' | 'processing' | 'ready'
@@ -143,7 +144,15 @@ async function mockBackend(context: BrowserContext, state: Fixture) {
     if (name === 'revoke_recording_share') state.shared = false
     if (name === 'list_recording_guests')
       result = state.shared
-        ? [{ id: 'g1', name: 'Coach', active: true, link_created_at: null, started_at: null }]
+        ? (state.guests ?? ['Coach']).map((name, i) => ({
+            id: `g${i}`,
+            name,
+            active: true,
+            link_created_at: null,
+            started_at: null,
+            expired: false,
+            token: i ? String(i).repeat(64) : token,
+          }))
         : []
     if (name === 'create_guest_link') {
       state.shared = true
@@ -262,6 +271,46 @@ test('owner adds a recording, shares to a signed-out visitor, and revokes its ap
   await expect(page.getByText('In your library', { exact: true })).toHaveCount(0)
   await expect(page.getByText('GAME RECORDING', { exact: true })).toHaveCount(0)
   await guestContext.close()
+})
+
+test('each person’s link can be copied whenever the share dialog is opened', async ({
+  page,
+}, testInfo) => {
+  const state: Fixture = {
+    rows: [
+      {
+        id: recordingId,
+        title: 'Shared with several people',
+        youtube_video_id: 'aqz-KE-bpKQ',
+        recorded_on: null,
+        created_at: '2026-11-09T12:00:00Z',
+        has_share: true,
+      },
+    ],
+    member: true,
+    shared: true,
+    guests: ['Coach', 'Riley', 'Sam'],
+  }
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await mockBackend(page.context(), state)
+  await setOwnerSession(page.context())
+  await page.goto('/#/library')
+  for (const [name, expected] of [
+    ['Riley', '1'.repeat(64)],
+    ['Sam', '2'.repeat(64)],
+  ]) {
+    await page.getByRole('button', { name: 'Share', exact: true }).click()
+    await page.getByRole('button', { name: `Copy link for ${name}` }).click()
+    await expect(page.getByText('Copied', { exact: true })).toHaveCount(1)
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(
+      new RegExp(`/#/watch/${expected}$`),
+    )
+    await page.screenshot({ path: testInfo.outputPath(`share-${name}.png`) })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.screenshot({ path: testInfo.outputPath(`share-${name}-phone.png`) })
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.getByRole('button', { name: 'Close dialog' }).click()
+  }
 })
 
 test('signed-in Google account without owner membership gets no library management UI', async ({

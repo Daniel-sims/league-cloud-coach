@@ -8,7 +8,7 @@ import type { Theme } from '../lib/theme'
 export function Settings({
   onClose,
   onSaved,
-  theme = 'light',
+  theme = 'dark',
   onThemeChange,
   userName,
   onSignOut,

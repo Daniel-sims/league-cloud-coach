@@ -1,22 +1,28 @@
-import { useLayoutEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useState } from 'react'
 
 export type Theme = 'light' | 'dark'
-const storageKey = 'league-cloud-coach-theme'
+// Only a theme picked in Settings is stored; otherwise the app is dark. The older
+// 'league-cloud-coach-theme' key was written on every visit, so its 'light' was
+// usually the old default rather than a choice, and it is ignored.
+const storageKey = 'league-cloud-coach-theme-choice'
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
+  const [theme, setThemeState] = useState<Theme>(() => {
     try {
-      return localStorage.getItem(storageKey) === 'dark' ? 'dark' : 'light'
+      return localStorage.getItem(storageKey) === 'light' ? 'light' : 'dark'
     } catch {
-      return 'light'
+      return 'dark'
     }
   })
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
+  }, [theme])
+  const setTheme = useCallback((next: Theme) => {
+    setThemeState(next)
     try {
-      localStorage.setItem(storageKey, theme)
+      localStorage.setItem(storageKey, next)
     } catch {
       /* Theme still works without browser storage. */
     }
-  }, [theme])
+  }, [])
   return [theme, setTheme] as const
 }

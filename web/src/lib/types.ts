@@ -59,6 +59,9 @@ export type Guest = {
   active: boolean
   link_created_at: string | null
   started_at: string | null
+  expired: boolean
+  /** Null once stopped or expired, and for links made before they were kept. */
+  token: string | null
 }
 
 export interface LibraryRepository {

@@ -2,6 +2,17 @@
 
 Last reviewed: 21 December 2026. This is the durable session handoff, not a replacement for inspecting current source, Git, and service state.
 
+## Copyable guest links and dark by default
+
+Share lists every named guest with their own link and Copy button, any time the
+dialog is opened. Migration `202612210003` keeps the raw token of each active
+guest link in `coach_private.guest_link_tokens`, returned only to the owner by
+`list_recording_guests` and erased on stop or replace. Older guest links still
+work but can't be shown until replaced. Expired Stream links now say so.
+
+The app is dark unless light is picked in Settings. The choice uses a new
+storage key because the old one recorded the light default on every visit.
+
 ## Share link at current time
 
 Right-clicking the video on the owner's review page offers **Share link at

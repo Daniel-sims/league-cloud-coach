@@ -255,8 +255,7 @@ test('Settings stays at the bottom and appearance switches immediately and survi
   expect(settingsBox!.y).toBeGreaterThan(sidebar!.y + sidebar!.height * 0.6)
   await settings.click()
   const toggle = page.getByRole('switch', { name: 'Dark mode', exact: true })
-  await expect(toggle).not.toBeChecked()
-  await toggle.click()
+  await expect(toggle).toBeChecked() // Dark unless light was picked here.
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('dialog')).toHaveCSS('background-color', 'rgb(35, 43, 37)')
   await page.screenshot({ path: testInfo.outputPath('dark-settings-desktop.png'), fullPage: true })
@@ -275,6 +274,8 @@ test('Settings stays at the bottom and appearance switches immediately and survi
   await expect(toggle).not.toBeChecked()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect(page.getByRole('dialog')).toHaveCSS('background-color', 'rgb(251, 250, 246)')
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 
 test('match history groups local play dates and selector arrows stay inset in both themes', async ({

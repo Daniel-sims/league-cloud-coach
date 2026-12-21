@@ -2217,10 +2217,6 @@ strong {
   display: grid;
   gap: 14px;
 }
-.guest-new-link p {
-  font-size: 12px;
-  margin: 0 0 8px;
-}
 .guest-list {
   list-style: none;
   margin: 0;
@@ -2230,15 +2226,20 @@ strong {
 }
 .guest-list li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
-.guest-list li > div {
+.guest-list li > div:first-child {
   flex: 1;
   min-width: 0;
   display: grid;
+}
+.guest-list li > .copy-field,
+.guest-list li > .guest-older-link {
+  flex-basis: 100%;
 }
 .guest-list small {
   font-size: 11px;

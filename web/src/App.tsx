@@ -1722,10 +1722,9 @@ function GuestLinks({ record, repository }: { record: Recording; repository: Lib
   const guests = repository.guests!
   const [list, setList] = useState<Guest[] | null>(null)
   const [name, setName] = useState('')
-  const [link, setLink] = useState<{ name: string; url: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState('')
   const refresh = () =>
     guests
       .list(record.id)
@@ -1748,15 +1747,15 @@ function GuestLinks({ record, repository }: { record: Recording; repository: Lib
   }
   const create = (guestName: string) =>
     run(async () => {
-      const token = await guests.link(record.id, guestName)
-      setCopied(false)
-      setLink({ name: guestName.trim(), url: appURL(`/watch/${token}`) })
+      await guests.link(record.id, guestName)
+      setCopied('')
       setName('')
     })
-  async function copy() {
+  async function copy(guest: Guest) {
+    setError('')
     try {
-      await navigator.clipboard.writeText(link!.url)
-      setCopied(true)
+      await navigator.clipboard.writeText(appURL(`/watch/${guest.token}`))
+      setCopied(guest.id)
     } catch {
       setError('Clipboard access was blocked. Select the link and copy it manually.')
     }
@@ -1788,25 +1787,6 @@ function GuestLinks({ record, repository }: { record: Recording; repository: Lib
           </button>
         </div>
       </form>
-      {link && (
-        <div className="guest-new-link" role="status">
-          <p>
-            Link for <strong>{link.name}</strong>. Save it now; for privacy it’s shown only once.
-          </p>
-          <div className="copy-field">
-            <input
-              aria-label={`Watch link for ${link.name}`}
-              readOnly
-              value={link.url}
-              onFocus={(event) => event.target.select()}
-            />
-            <button className="button" onClick={() => void copy()}>
-              {copied ? <Check size={16} /> : <Copy size={16} />}
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-        </div>
-      )}
       {list && list.length > 0 && (
         <ul className="guest-list">
           {list.map((guest) => (
@@ -1816,9 +1796,11 @@ function GuestLinks({ record, repository }: { record: Recording; repository: Lib
                 <small>
                   {!guest.active
                     ? 'Link stopped'
-                    : guest.started_at
-                      ? `Watching since ${new Date(guest.started_at).toLocaleString()}`
-                      : 'Link active'}
+                    : guest.expired
+                      ? 'Link expired'
+                      : guest.started_at
+                        ? `Watching since ${new Date(guest.started_at).toLocaleString()}`
+                        : 'Link active'}
                 </small>
               </div>
               <button
@@ -1847,6 +1829,32 @@ function GuestLinks({ record, repository }: { record: Recording; repository: Lib
               >
                 <X size={14} />
               </button>
+              {guest.token ? (
+                <div className="copy-field">
+                  <input
+                    aria-label={`Watch link for ${guest.name}`}
+                    readOnly
+                    value={appURL(`/watch/${guest.token}`)}
+                    onFocus={(event) => event.target.select()}
+                  />
+                  <button
+                    className="button"
+                    aria-label={`Copy link for ${guest.name}`}
+                    onClick={() => void copy(guest)}
+                  >
+                    {copied === guest.id ? <Check size={16} /> : <Copy size={16} />}
+                    {copied === guest.id ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              ) : (
+                guest.active &&
+                !guest.expired && (
+                  <small className="guest-older-link">
+                    This link still works, but was made before links could be copied again. New link
+                    replaces it with one you can copy.
+                  </small>
+                )
+              )}
             </li>
           ))}
         </ul>
