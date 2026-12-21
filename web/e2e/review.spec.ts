@@ -1611,6 +1611,9 @@ test('our control bar replaces the browser controls: one action per key, click a
   await page.mouse.move(0, 0)
   // Zoom: buttons and wheel zoom the bar around the playhead, which stays in view.
   await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 900))
+  // Until the bar has read the seek, a zoom would centre on the old playhead
+  // and then slide to the new one between the measurements below.
+  await expect(bar.getByRole('slider', { name: 'Seek' })).toHaveAttribute('aria-valuenow', '900')
   await expect(bar.getByRole('button', { name: 'Zoom out' })).toBeDisabled()
   await bar.getByRole('button', { name: 'Zoom in' }).click()
   await bar.getByRole('button', { name: 'Zoom in' }).click()
